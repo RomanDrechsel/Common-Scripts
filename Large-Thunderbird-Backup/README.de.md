@@ -1,4 +1,4 @@
-# Betterbird & Thunderbird – Sicherung der Einstellungen
+# Mailclient-Einstellungen sichern
 
 [🇬🇧 English](README.md) | **🇩🇪 Deutsch**
 
@@ -8,7 +8,9 @@ Geeignet für native und Flatpak-Installationen, manuelle Sicherungen und die In
 
 ## Funktionen
 
+- Das Profil automatisch auswählen oder einen Profilpfad vorgeben.
 - Ausgewählte Profileinstellungen in ein ZIP-Archiv exportieren.
+- Neue Sicherungen optional mit AES-256 verschlüsseln.
 - Einstellungen in einem neuen oder leeren Profilverzeichnis wiederherstellen.
 - Betterbird und Thunderbird einschließlich Flatpak-Installationen unterstützen.
 - Laufenden Mailclient optional erkennen, beenden und erneut starten.
@@ -19,52 +21,64 @@ Geeignet für native und Flatpak-Installationen, manuelle Sicherungen und die In
 
 ## Skripte
 
-| Skript                         | Aufgabe                                                                                                                                         |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `betterbird-backup.sh`         | Export und Import von Profileinstellungen. Kann direkt ausgeführt oder aus einem anderen Bash-Skript eingebunden werden.                        |
-| `mailclient-session-backup.sh` | Mailclient vor dem Export erkennen und beenden sowie anschließend erneut starten. Muss gemeinsam mit `betterbird-backup.sh` eingebunden werden. |
+| Skript                         | Aufgabe                                                                                                                                                              |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mailclient-backup.sh`         | Export und Import von Profileinstellungen. Kann direkt ausgeführt oder aus einem anderen Bash-Skript eingebunden werden.                                             |
+| `mailclient-session-backup.sh` | Mailclient vor dem Export erkennen und beenden sowie anschließend erneut starten. Kann direkt ausgeführt oder mit `mailclient-backup.sh` in Bash eingebunden werden. |
 
 Die Sitzungsverwaltung ist optional, wenn du den Mailclient vor dem Export oder Import manuell schließt.
 
 ## Unterstützte Installationen
 
-| Mailclient  | Nativ                       | Flatpak                     |
-| ----------- | --------------------------- | --------------------------- |
-| Betterbird  | Unterstützung implementiert | Unterstützung implementiert |
-| Thunderbird | Unterstützung implementiert | Unterstützung implementiert |
+| Mailclient  | Nativ | Flatpak | Snap |
+| ----------- | ----- | ------- | ---- |
+| Betterbird  | Ja    | Ja      | —    |
+| Thunderbird | Ja    | Ja      | Ja   |
 
-Die Sitzungsverwaltung erkennt die Flatpak-Anwendungs-IDs `eu.betterbird.Betterbird` und `org.mozilla.Thunderbird`. Der Export arbeitet mit dem angegebenen Profilverzeichnis und ist nicht an eine bestimmte Installationsart gebunden.
+Die Sitzungsverwaltung erkennt die Flatpak-Anwendungs-IDs `eu.betterbird.Betterbird` und `org.mozilla.Thunderbird`. Der Export kann ein registriertes Profil aus den Profilverzeichnissen nativer Installationen, von Flatpak oder vom Thunderbird-Snap auswählen oder einen angegebenen Profilpfad verwenden.
 
 Diese Kombinationen sind in den Skripten implementiert. Das bedeutet nicht, dass jede Programmversion oder Installation getestet wurde.
 
 ## Voraussetzungen
 
 - Linux mit Zugriff auf `/proc`
-- Bash ab Version 4 (keine POSIX-`sh`)
+- Bash ab Version 4. Die Skripte lassen sich auch direkt aus Zsh ausführen.
 - `zip`, `unzip`, `find`, `pgrep` und die üblichen GNU Coreutils (einschließlich `realpath`, `mktemp`, `stat`, `readlink`, `chmod` und `mv`)
-- `id` sowie bei Ausführung als root für einen anderen Benutzer `runuser`
+- `awk` für die automatische Auswahl aus der Profilregistrierung
+- `id`, `getent` und bei Ausführung als root für einen anderen Benutzer `runuser`
 - `flatpak` für die Sitzungsverwaltung von Flatpak-Anwendungen
+- `snap` für den Neustart von Thunderbird als Snap
 - Eine erreichbare grafische Benutzersitzung für den automatischen Neustart
 
 Unter Arch Linux / Manjaro:
 
 ```bash
-sudo pacman -S --needed bash zip unzip findutils procps-ng coreutils util-linux
+sudo pacman -S --needed bash gawk zip unzip findutils procps-ng coreutils glibc util-linux
 ```
 
 Für Flatpak-Installationen muss zusätzlich `flatpak` installiert sein.
 
 ## Installation
 
-Lege beide Skripte im selben Verzeichnis ab. Mache das Exportskript ausführbar, wenn du es direkt starten möchtest:
+Lege beide Skripte im selben Verzeichnis ab. Mache sie ausführbar, wenn du sie direkt starten möchtest:
 
 ```bash
-chmod +x betterbird-backup.sh
+chmod +x mailclient-backup.sh mailclient-session-backup.sh
 ```
 
 Eine zusätzliche Installation oder Konfigurationsdatei ist nicht erforderlich.
 
-## Profilverzeichnis ermitteln
+## Profilauswahl
+
+Mit `--profile PATH` gibst du das Profilverzeichnis vor. Ohne Profilpfad wählt das Skript das Profil automatisch aus.
+
+- Läuft genau ein passender Mailclient, ermittelt die Sitzungsverwaltung dessen geöffnetes Profil anhand der Profilsperre, bevor sie versucht, den Client zu beenden.
+- Ist der Mailclient geschlossen, lesen die Skripte die Standardprofile pro Installation aus `profiles.ini` oder der Sicherungsdatei `installs.ini` älterer Profilregistrierungen. Fehlt eine Zuordnung pro Installation, verwenden sie das mit `Default=1` markierte Profil oder das einzige registrierte Profil mit `prefs.js`.
+- Ist die Auswahl mehrdeutig oder lässt sich kein Profil ermitteln, bricht das Skript ab. Gib dann das Profilverzeichnis mit `--profile PATH` an.
+
+Für die Auswahl anhand der Profilregistrierung sucht das Skript bei nativen Installationen unter `~/.thunderbird` und bei Flatpak oder Snap unter den unten genannten anwendungsspezifischen Pfaden. Liegt die Registrierung woanders, etwa unter `~/.config/thunderbird` ohne Symlink unter `~/.thunderbird`, gib bei geschlossenem Client den Profilordner explizit an.
+
+### Profilverzeichnis ermitteln
 
 Öffne in Betterbird oder Thunderbird **Hilfe → Informationen zur Fehlerbehebung** und suche nach **Profilordner** (die Bezeichnung kann je nach Version und Sprache variieren). Verwende das tatsächliche Profilverzeichnis, das die Datei `prefs.js` enthält, nicht dessen übergeordnetes Verzeichnis.
 
@@ -75,10 +89,13 @@ Typische Speicherorte unter Linux:
 | Betterbird / Thunderbird (nativ) | `~/.thunderbird/<profile>`                                   |
 | Betterbird (Flatpak)             | `~/.var/app/eu.betterbird.Betterbird/.thunderbird/<profile>` |
 | Thunderbird (Flatpak)            | `~/.var/app/org.mozilla.Thunderbird/.thunderbird/<profile>`  |
+| Thunderbird (Snap)               | `~/snap/thunderbird/common/.thunderbird/<profile>`           |
 
-Die Speicherorte können abweichen. Überprüfe stets den tatsächlichen Profilpfad. Native Installationen von Betterbird und Thunderbird können dasselbe übergeordnete Profilverzeichnis verwenden. Der Pfad allein lässt daher nicht unbedingt auf den Mailclient schließen.
+Die Speicherorte können abweichen. Überprüfe stets den tatsächlichen Profilpfad. Native Installationen von Betterbird und Thunderbird können dasselbe übergeordnete Profilverzeichnis verwenden. Der Pfad allein lässt daher nicht unbedingt auf den Mailclient schließen. Auch der Thunderbird-Snap kann ein vorhandenes Profil unter `~/.thunderbird` mitverwenden. [Thunderbird-Hilfe](https://support.mozilla.org/de/kb/thunderbird-unter-linux-installieren)
 
 ## Verwendung
+
+Aktualisiere in bestehenden Skripten und Cronjobs den Dateinamen auf `mailclient-backup.sh`. Verwende für die Profil- und Verschlüsselungseinstellungen die unten gezeigten Parameter. Die neue Version kann Sicherungsarchive aus älteren Versionen wiederherstellen.
 
 Alle Pfade in den folgenden Beispielen sind Platzhalter. Ersetze sie durch deine tatsächlichen Pfade.
 
@@ -87,65 +104,54 @@ Alle Pfade in den folgenden Beispielen sind Platzhalter. Ersetze sie durch deine
 Schließe zunächst den Mailclient und führe anschließend Folgendes aus:
 
 ```bash
-./betterbird-backup.sh export \
-    "$HOME/backups/mail-settings.zip" \
-    "$HOME/.thunderbird/xxxxxxxx.default-release"
+./mailclient-backup.sh export "$HOME/backups/mail-settings.zip"
+
+./mailclient-backup.sh export "$HOME/backups/mail-settings.zip" \
+    --profile "$HOME/.thunderbird/xxxxxxxx.default-release"
 ```
 
 Syntax:
 
 ```text
-betterbird-backup.sh export <archive.zip> <profile>
+mailclient-backup.sh export <archive.zip> [--profile PATH] [--encrypt | --password-file PATH]
 ```
 
 Das Archiv muss außerhalb des Profilverzeichnisses liegen. Fehlende übergeordnete Verzeichnisse des Archivs werden automatisch erstellt. Ein vorhandenes Archiv wird erst nach erfolgreicher Überprüfung des neuen Archivs ersetzt.
 
 ### Export mit automatischem Beenden und Neustarten
 
-Binde beide Skripte in einer Bash-Shell oder einem aufrufenden Skript ein:
+Starte die Sitzungsverwaltung direkt aus Bash oder Zsh. Beide Skripte müssen im selben Verzeichnis liegen.
 
 ```bash
-#!/usr/bin/env bash
-
-source "/path/to/betterbird-backup.sh"
-source "/path/to/mailclient-session-backup.sh"
-
-mailclient_backup_with_restart \
-    auto \
-    "$USER" \
-    "$HOME/backups/mail-settings.zip" \
-    "$HOME/.thunderbird/xxxxxxxx.default-release" \
-    auto
+./mailclient-session-backup.sh "$HOME/backups/mail-settings.zip"
 ```
-
-Syntax:
 
 ```text
-mailclient_backup_with_restart <client> <user> <archive> <profile> [mode]
+mailclient-session-backup.sh <archive.zip> [--profile PATH] [--client CLIENT]
+                              [--user USER] [--mode MODE] [--encrypt | --password-file PATH]
 ```
 
-| Argument  | Beschreibung                                        |
-| --------- | --------------------------------------------------- |
-| `client`  | `auto`, `betterbird` oder `thunderbird`             |
-| `user`    | Linux-Benutzerkonto, unter dem der Mailclient läuft |
-| `archive` | Ziel-ZIP-Archiv                                     |
-| `profile` | Profilverzeichnis mit `prefs.js`                    |
-| `mode`    | `auto`, `flatpak` oder `native` (Standard: `auto`)  |
+| Option                 | Beschreibung                                                                      |
+| ---------------------- | --------------------------------------------------------------------------------- |
+| `--profile PATH`       | Profilverzeichnis mit `prefs.js`. Standardmäßig automatische Auswahl.             |
+| `--client CLIENT`      | `auto`, `betterbird` oder `thunderbird`. Standardwert `auto`.                     |
+| `--user USER`          | Linux-Konto, unter dem der Mailclient läuft. Standardmäßig der aktuelle Benutzer. |
+| `--mode MODE`          | `auto`, `native`, `flatpak` oder `snap`. Standardwert `auto`.                     |
+| `--encrypt`            | Fragt das Archivpasswort im Terminal ab.                                          |
+| `--password-file PATH` | Aktiviert die Verschlüsselung und liest das Passwort aus einer Datei.             |
 
-Bei einem nicht verwendeten nativen Profil muss `betterbird` oder `thunderbird` ausdrücklich angegeben werden, da der Mailclient nicht allein anhand des Pfades ermittelt werden kann.
-
-Beispiele (nach Einbinden beider Skripte):
+Beispiele:
 
 ```bash
-# Native Betterbird
-mailclient_backup_with_restart betterbird "$USER" \
-    "$HOME/backups/betterbird.zip" \
-    "$HOME/.thunderbird/xxxxxxxx.default-release" native
+./mailclient-session-backup.sh "$HOME/backups/mail-settings.zip" \
+    --mode native
 
-# Flatpak Thunderbird
-mailclient_backup_with_restart thunderbird "$USER" \
-    "$HOME/backups/thunderbird.zip" \
-    "$HOME/.var/app/org.mozilla.Thunderbird/.thunderbird/xxxxxxxx.default-release" flatpak
+./mailclient-session-backup.sh "$HOME/backups/thunderbird.zip" \
+    --client thunderbird --mode flatpak \
+    --profile "$HOME/.var/app/org.mozilla.Thunderbird/.thunderbird/xxxxxxxx.default-release"
+
+./mailclient-session-backup.sh "$HOME/backups/thunderbird.zip" \
+    --client thunderbird --mode snap
 ```
 
 Die Sitzungsverwaltung versucht:
@@ -156,7 +162,7 @@ Die Sitzungsverwaltung versucht:
 4. Die Einstellungen zu exportieren und das Archiv zu überprüfen.
 5. Den Mailclient erneut zu starten, sofern die Sitzungsverwaltung ihn zuvor beendet hat – auch wenn der Export fehlgeschlagen ist.
 
-Wenn kein passender Mailclient läuft, wird die Sicherung durchgeführt, ohne ihn anschließend zu starten. Werden mehrere mögliche Instanzen erkannt, kann das Skript abbrechen, statt willkürlich eine auszuwählen.
+Bei einer Snap-Installation startet die Sitzungsverwaltung Thunderbird mit `snap run thunderbird` neu. Wenn kein passender Mailclient läuft, sichert sie die Einstellungen, ohne ihn anschließend zu starten. Werden mehrere mögliche Instanzen erkannt, kann das Skript abbrechen, statt willkürlich eine auszuwählen.
 
 > [!WARNING]
 > Speichere Entwürfe und beende laufende E-Mail-Vorgänge vor einer automatisierten Sicherung. Die Sitzungsverwaltung verwendet `SIGTERM` anstelle der normalen Beenden-Funktion der Anwendung. Falls ein Flatpak-Mailclient nicht beendet wird, kann ersatzweise `flatpak kill` verwendet werden, wodurch ungespeicherte Änderungen verloren gehen können.
@@ -166,7 +172,7 @@ Wenn kein passender Mailclient läuft, wird die Sicherung durchgeführt, ohne ih
 Schließe den Mailclient vor der Wiederherstellung manuell:
 
 ```bash
-./betterbird-backup.sh import \
+./mailclient-backup.sh import \
     "$HOME/backups/mail-settings.zip" \
     "$HOME/.thunderbird/restored-profile"
 ```
@@ -174,7 +180,7 @@ Schließe den Mailclient vor der Wiederherstellung manuell:
 Syntax:
 
 ```text
-betterbird-backup.sh import <archive.zip> <new-empty-profile>
+mailclient-backup.sh import <archive.zip> <new-empty-profile> [--encrypt | --password-file PATH]
 ```
 
 Das Ziel darf noch nicht existieren oder muss ein leeres Verzeichnis sein. Das übergeordnete Verzeichnis muss bereits existieren. Vorhandene, nicht leere Profile werden niemals überschrieben oder zusammengeführt.
@@ -183,16 +189,84 @@ Der Import überprüft die Integrität des Archivs und die Kennzeichnung des Sic
 
 Wähle oder registriere das wiederhergestellte Verzeichnis anschließend über die Profilverwaltung des Mailclients. Das Skript aktualisiert `profiles.ini` nicht und startet das wiederhergestellte Profil nicht automatisch. Überprüfe vor der Verwendung die Kontopfade und Einstellungen, insbesondere bei einem Wechsel zwischen Installationen.
 
+### ZIP mit einem Passwort schützen
+
+Verschlüsselte Backups verwenden 7-Zip (`7zz` oder `7z`) aus der
+Systeminstallation. Fehlt es, bricht das Skript mit einem
+Installationshinweis ab, bevor es das Backup anlegt oder den Mailclient
+beendet. Es liest die Distribution und ihre Familie aus `os-release`
+und gibt den passenden Installationsbefehl aus:
+
+| Distribution                                                     | Installationsbefehl                   |
+| ---------------------------------------------------------------- | ------------------------------------- |
+| Arch Linux, Manjaro                                              | `sudo pacman -S --needed 7zip`        |
+| Ubuntu, Linux Mint, Debian ab 12                                 | `sudo apt install 7zip`               |
+| Debian 11                                                        | `sudo apt install p7zip-full`         |
+| Fedora                                                           | `sudo dnf install 7zip`               |
+| RHEL und kompatible Distributionen mit passendem EPEL-Repository | `sudo dnf install 7zip`               |
+| openSUSE Leap, Tumbleweed                                        | `sudo zypper install 7zip`            |
+| Alpine Linux                                                     | `apk add 7zip` als root               |
+| Gentoo                                                           | `emerge --ask app-arch/7zip` als root |
+
+Unter Ubuntu liegt `7zip` im Universe-Repository. Für unbekannte
+Distributionen gibt das Skript einen allgemeinen Hinweis auf `7zz` und
+`7z` aus. Unverschlüsselte Backups verwenden weiterhin `zip` und `unzip`.
+
+Übergib `--encrypt` beim Export und beim Import. Die
+Passworteingabe bleibt im Terminal unsichtbar. Beim Export fragt das
+Skript nach einer Bestätigung. Verwende für neue ZIPs druckbare
+ASCII-Zeichen, also beispielsweise Buchstaben ohne Umlaute, Ziffern
+und Sonderzeichen. AES-256 verschlüsselt die Dateiinhalte. Die Dateinamen
+bleiben sichtbar.
+
+```bash
+./mailclient-backup.sh export "$HOME/backups/mail-settings-aes.zip" --encrypt
+./mailclient-backup.sh import "$HOME/backups/mail-settings-aes.zip" "$HOME/restored-profile" --encrypt
+```
+
+### Backup als Cronjob ausführen
+
+Lege beide Skripte unter `~/.local/lib/thunderbird-backup/` ab und öffne
+deine Benutzer-Crontab mit `crontab -e`. Wähle eine der folgenden
+Varianten und ersetze `/home/roman` durch dein eigenes Home-Verzeichnis.
+Beide Beispiele laufen täglich um 03:15 Uhr. Hänge bei Bedarf
+`--profile PATH` an den Aufruf an. Für den Neustart eines laufenden
+Mailclients muss die grafische Benutzersitzung erreichbar sein.
+
+Ohne Passwortschutz:
+
+```cron
+15 3 * * * /usr/bin/bash /home/roman/.local/lib/thunderbird-backup/mailclient-session-backup.sh /home/roman/backups/mail-settings.zip
+```
+
+Für den Passwortschutz lege eine Datei mit den Dateirechten `600` an
+und trage das Passwort in einer Zeile ein:
+
+```bash
+mkdir -p "$HOME/.config/thunderbird-backup"
+password_file="$HOME/.config/thunderbird-backup/zip-password"
+(umask 077; touch "$password_file")
+chmod 600 "$password_file"
+"${EDITOR:-vi}" "$password_file"
+```
+
+```cron
+15 3 * * * /usr/bin/bash /home/roman/.local/lib/thunderbird-backup/mailclient-session-backup.sh /home/roman/backups/mail-settings-aes.zip --password-file /home/roman/.config/thunderbird-backup/zip-password
+```
+
+Bewahre die Passwortdatei getrennt vom ZIP auf. Beim Wiederherstellen
+kannst du sie ebenfalls über `--password-file PATH` angeben.
+
 ### Exportskript als Bash-Bibliothek verwenden
 
 ```bash
-source "/path/to/betterbird-backup.sh"
+source "/path/to/mailclient-backup.sh"
 
-betterbird_export_settings "$archive" "$profile"
-betterbird_import_settings "$archive" "$new_profile"
+mailclient_export_settings "$archive" "$profile"
+mailclient_import_settings "$archive" "$new_profile"
 ```
 
-Die Variablen in diesem Beispiel müssen vorher gesetzt werden. Beide Funktionen überprüfen auch selbst, ob ein Mailclient läuft.
+Die Platzhalter in diesem Beispiel stehen für deine Pfade. Beide Funktionen überprüfen auch selbst, ob ein Mailclient läuft.
 
 ## Was wird gesichert?
 
@@ -221,11 +295,15 @@ Das Exportskript verwendet eine ausgewählte Liste von Profildateien und -verzei
 > [!IMPORTANT]
 > Dies ist eine **Sicherung der Einstellungen**, keine vollständige E-Mail- oder Profilsicherung. Sichere lokale Ordner, POP3-Nachrichten und andere unersetzliche Daten separat. Der POP3-Downloadstatus wird gesichert, obwohl heruntergeladene Nachrichten nicht enthalten sind. Das Wiederherstellen dieses Status stellt diese Nachrichten nicht wieder her. Ausgewählte Datenbanken und Erweiterungsspeicher können dennoch nachrichtenbezogene oder andere sensible Daten enthalten.
 
+### Vollständiges Thunderbird-Profil sichern
+
+Über **Extras → Exportieren** exportiert Thunderbird seinen Profilordner als ZIP einschließlich der lokal gespeicherten Nachrichten. Die Skripte in diesem Verzeichnis automatisieren ein Backup der Einstellungen. Laut Thunderbird-Hilfe ist der eingebaute ZIP-Export auf 2 GB begrenzt. Bei einem größeren Profilordner beende Thunderbird und kopiere den gesamten Profilordner an den Sicherungsort. Nachrichten, die außerhalb des Profilordners gespeichert sind, musst du separat sichern. [Thunderbird-Hilfe](https://support.mozilla.org/de/kb/thunderbird-export)
+
 ## Sicherheit und Einschränkungen
 
-- Archive enthalten möglicherweise sensible Zugangsdaten, Schlüssel und persönliche Daten. Sie werden durch die Skripte nicht verschlüsselt. Bewahre sie sicher auf und verwende zur Wiederherstellung ausschließlich vertrauenswürdige Archive.
+- Archive enthalten möglicherweise sensible Zugangsdaten, Schlüssel und persönliche Daten. Aktiviere für Archive mit Passwortschutz die optionale AES-256-Verschlüsselung. Verwende zur Wiederherstellung ausschließlich vertrauenswürdige Archive.
 - Die Prozesserkennung basiert auf Linux-Prozessinformationen, Kommandozeilenargumenten und Flatpak-Instanzinformationen. Ungewöhnliche Programmstarter, individuelle Profilpfade oder mehrere Instanzen können Probleme bei der Erkennung oder beim Neustart verursachen.
-- Die Sitzungsverwaltung garantiert keine eindeutige Profilzuordnung, wenn der laufende Mailclient ohne ausdrückliches `-profile`-Argument gestartet wurde. Vermeide während automatisierter Sicherungen gleichzeitig laufende Mailclients oder Profile.
+- Die automatische Auswahl bei laufendem Mailclient benötigt Zugriff auf dessen geöffnete Profilsperre unter `/proc`. Bei eingeschränktem Prozesszugriff oder speziellen Dateisystemen kann ein expliziter Profilpfad nötig sein.
 - Der automatische Neustart erfordert eine erreichbare Benutzersitzung und einen D-Bus-Socket. Die Ausführung über cron, systemd oder als root kann eine zusätzliche Sitzungskonfiguration erfordern. Bei als root erstellten Archiven muss möglicherweise auch der Dateieigentümer angepasst werden.
 - Beim Neustart werden ausgewählte Umgebungsvariablen der grafischen Sitzung und ein erkanntes explizites Profilargument wiederverwendet, jedoch nicht zwingend sämtliche ursprünglichen Kommandozeilenargumente.
 - Sicherungen sind für kompatible Programmversionen vorgesehen. Eine Wiederherstellung über Versions- oder Mailclient-Grenzen hinweg ist nicht garantiert. Absolute Pfade und nicht unterstützte Einstellungen können manuelle Anpassungen erfordern.
