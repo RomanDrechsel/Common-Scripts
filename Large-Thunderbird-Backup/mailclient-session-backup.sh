@@ -289,6 +289,8 @@ mailclient_backup_with_restart() {
         fi
         requested_client=thunderbird
     fi
+    # Validate encryption before inspecting or stopping the mail client.
+    _betterbird_aes_helper >/dev/null || return "$?"
     uid="$(id -u "$user")" || return 1
     if ! command -v pgrep >/dev/null 2>&1 || [[ ! -r /proc/$$/cmdline ]]; then
         _mailclient_error 'Cannot inspect running processes; refusing to back up a potentially live profile.'

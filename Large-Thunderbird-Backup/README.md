@@ -10,6 +10,7 @@ Suitable for native and Flatpak installations, manual backups and integration in
 
 - Automatically select a profile or use an explicit path.
 - Export selected profile settings to a ZIP archive.
+- Protect new backups with optional AES-256 encryption.
 - Restore settings into a new or empty profile directory.
 - Support Betterbird and Thunderbird, including Flatpak installations.
 - Optionally detect, stop and restart a running mail client.
@@ -209,6 +210,29 @@ The importer checks archive integrity and the backup format marker, extracts int
 
 After restoring, select or register the restored directory using the mail client's profile manager. The script does not update `profiles.ini` or automatically launch the restored profile. Review account paths and settings before using it, especially when migrating between installations.
 
+### Password-protect the ZIP
+
+Keep `backup-aes-zip.py` next to `betterbird-backup.sh`. Password protection uses Python 3.9 or newer and `pyzipper` 0.4.0 or newer. The scripts check these dependencies before starting an encrypted backup or stopping the mail client. If a dependency is missing, they abort and print installation instructions. When system packages are needed, the instructions include commands for Arch/Manjaro, Debian/Ubuntu and Fedora. Unencrypted backups do not use Python or `pyzipper`.
+
+If needed, install `pyzipper` in a virtual environment and activate that environment before running the scripts:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install 'pyzipper>=0.4.0'
+```
+
+Set `BETTERBIRD_BACKUP_ENCRYPT=1` for the export and import. The password prompt hides input and asks for confirmation on export.
+
+```bash
+BETTERBIRD_BACKUP_ENCRYPT=1 ./betterbird-backup.sh export "$HOME/backups/mail-settings-aes.zip"
+BETTERBIRD_BACKUP_ENCRYPT=1 ./betterbird-backup.sh import "$HOME/backups/mail-settings-aes.zip" "$HOME/restored-profile"
+```
+
+For unattended runs, set `BETTERBIRD_BACKUP_PASSWORD_FILE` to an absolute path to a file containing the password on one line. This also enables encryption. Restrict the password file permissions to `600` and keep it separate from the backup. Both settings work with `mailclient_backup_with_restart`. The job must use a Python environment with `pyzipper` installed.
+
+These settings apply per invocation. Backups without either setting use the existing unencrypted ZIP format. AES encrypts file contents and leaves filenames visible. Store the password separately so you can restore the archive later.
+
 ### Use the exporter as a Bash library
 
 ```bash
@@ -253,7 +277,7 @@ Thunderbird's **Tools → Export** command exports the profile folder to a ZIP, 
 
 ## Security and limitations
 
-- Archives contain potentially sensitive credentials, keys and personal data. They are not encrypted by the scripts. Store them securely and use only trusted archives for restoration.
+- Archives contain potentially sensitive credentials, keys and personal data. Enable optional AES-256 encryption when storing archives that need password protection. Use only trusted archives for restoration.
 - Process detection is based on Linux process information, command lines and Flatpak instance information. Unusual launchers, custom profile paths or multiple instances can cause detection or restart problems.
 - Automatic selection for a running client needs access to its open profile lock under `/proc`. Limits on process access or a nonstandard filesystem can require an explicit profile path.
 - Automatic restart requires an accessible user session and D-Bus socket. Running from cron, systemd or as root may require additional session configuration. Root-created archives may also need ownership adjustments.

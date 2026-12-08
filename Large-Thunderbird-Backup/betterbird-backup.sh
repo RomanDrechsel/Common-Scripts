@@ -2,6 +2,11 @@
 # Back up and restore Betterbird settings without mail messages.
 # Requires: bash, zip, unzip, realpath, find, mktemp, cp, mv, and awk for automatic profile selection.
 
+_BETTERBIRD_BACKUP_SCRIPT_PATH="${BASH_SOURCE[0]}"
+if [[ "$_BETTERBIRD_BACKUP_SCRIPT_PATH" != /* ]]; then
+    _BETTERBIRD_BACKUP_SCRIPT_PATH="$PWD/$_BETTERBIRD_BACKUP_SCRIPT_PATH"
+fi
+
 _betterbird_error() {
     printf 'Error: %s\n' "$*" >&2
 }
@@ -138,6 +143,71 @@ _betterbird_check_tools() {
     done
 }
 
+_betterbird_aes_install_hint() (
+    if [[ "$1" == system ]]; then
+        local ID='' ID_LIKE=''
+        if [[ -r /etc/os-release ]]; then
+            . /etc/os-release
+        fi
+        case " $ID $ID_LIKE " in
+            *' manjaro '*|*' arch '*)
+                printf '%s\n' 'Install Python and pip: sudo pacman -S --needed python python-pip' >&2 ;;
+            *' debian '*|*' ubuntu '*)
+                printf '%s\n' 'Install Python and venv: sudo apt install python3 python3-venv' >&2 ;;
+            *' fedora '*)
+                printf '%s\n' 'Install Python and pip: sudo dnf install python3 python3-pip' >&2 ;;
+            *)
+                printf '%s\n' 'Install Python 3.9 or newer with venv and pip using your package manager.' >&2 ;;
+        esac
+    fi
+    if [[ "$1" == python && -n "${VIRTUAL_ENV:-}" ]]; then
+        printf '%s\n' 'Run in the active virtual environment:' \
+            "  python3 -m pip install 'pyzipper>=0.4.0'" >&2
+    else
+        printf '%s\n' 'Set up the encryption dependency, then run the backup from the same shell:' \
+            '  python3 -m venv "$HOME/.venvs/thunderbird-backup"' \
+            '  source "$HOME/.venvs/thunderbird-backup/bin/activate"' \
+            "  python3 -m pip install 'pyzipper>=0.4.0'" >&2
+    fi
+)
+
+_betterbird_aes_helper() {
+    local helper
+    case "${BETTERBIRD_BACKUP_ENCRYPT:-0}" in
+        0) [[ -n "${BETTERBIRD_BACKUP_PASSWORD_FILE:-}" ]] || return 0 ;;
+        1) ;;
+        *) _betterbird_error 'BETTERBIRD_BACKUP_ENCRYPT must be 0 or 1.'; return 2 ;;
+    esac
+    helper="$(realpath -e -- "$_BETTERBIRD_BACKUP_SCRIPT_PATH")" || return 1
+    helper="${helper%/*}/backup-aes-zip.py"
+    if [[ ! -r "$helper" ]]; then
+        _betterbird_error "Missing encryption helper: $helper. Copy it from the backup script bundle."
+        return 1
+    fi
+    if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; then
+        _betterbird_error 'Encrypted backups require Python 3.9 or newer. Backup operation aborted.'
+        _betterbird_aes_install_hint system
+        return 1
+    fi
+    if ! python3 -c '
+from importlib.metadata import version
+import pyzipper
+import sys
+
+installed = tuple(map(int, version("pyzipper").split(".")[:2]))
+sys.exit(installed < (0, 4))
+' >/dev/null 2>&1; then
+        _betterbird_error 'Encrypted backups require pyzipper 0.4.0 or newer in the active Python environment. Backup operation aborted.'
+        if python3 -c 'import ensurepip, venv' >/dev/null 2>&1; then
+            _betterbird_aes_install_hint python
+        else
+            _betterbird_aes_install_hint system
+        fi
+        return 1
+    fi
+    printf '%s\n' "$helper"
+}
+
 _betterbird_check_closed() {
     local profile="$1" status
     
@@ -176,10 +246,15 @@ betterbird_export_settings() {
     fi
     
     local archive="$1" profile="${2:-${BETTERBIRD_PROFILE:-}}"
-    local archive_dir temp_archive entry file dir
+    local archive_dir temp_archive entry file dir aes_helper
+    local password_file="${BETTERBIRD_BACKUP_PASSWORD_FILE:-}"
     local -a entries=()
     
     _betterbird_check_tools || return 1
+    aes_helper="$(_betterbird_aes_helper)" || return "$?"
+    if [[ -n "$password_file" ]]; then
+        password_file="$(realpath -e -- "$password_file")" || return 1
+    fi
     if [[ -z "$profile" ]]; then
         profile="$(_betterbird_find_profile "$HOME")" || return 1
     fi
@@ -211,7 +286,9 @@ betterbird_export_settings() {
         return 1
     }
     umask "$old_umask"
-    rm -f -- "$temp_archive" || return 1
+    if [[ -z "$aes_helper" ]]; then
+        rm -f -- "$temp_archive" || return 1
+    fi
     
     # Run file discovery and zip from inside the profile, preserving relative paths.
     (
@@ -256,6 +333,11 @@ betterbird_export_settings() {
         done
         
         ((${#entries[@]} > 0)) || { _betterbird_error 'No settings files found.'; exit 1; }
+
+        if [[ -n "$aes_helper" ]]; then
+            python3 "$aes_helper" create "$temp_archive" "$password_file" "${entries[@]}"
+            exit "$?"
+        fi
         
         # Avoid cache/mail files even if they appear inside a selected directory.
         zip -q -r "$temp_archive" "${entries[@]}" \
@@ -263,17 +345,18 @@ betterbird_export_settings() {
         '*/cur/*' '*/new/*' '*/tmp/*'
     ) || { rm -f -- "$temp_archive"; _betterbird_error 'ZIP creation failed.'; return 1; }
     
-    # A marker distinguishes these archives from arbitrary ZIP files.
-    local marker_dir
-    marker_dir="$(mktemp -d)" || { rm -f -- "$temp_archive"; return 1; }
-    printf 'betterbird-settings-backup-v1\n' > "$marker_dir/.betterbird-settings-backup"
-    (cd "$marker_dir" && zip -q "$temp_archive" .betterbird-settings-backup)
-    local marker_status=$?
-    rm -rf -- "$marker_dir"
-    if ((marker_status != 0)) || ! unzip -tqq "$temp_archive"; then
-        rm -f -- "$temp_archive"
-        _betterbird_error 'Archive verification failed; previous backup remains unchanged.'
-        return 1
+    if [[ -z "$aes_helper" ]]; then
+        # A marker distinguishes these archives from arbitrary ZIP files.
+        local marker_dir marker_status=0
+        marker_dir="$(mktemp -d)" || { rm -f -- "$temp_archive"; return 1; }
+        printf 'betterbird-settings-backup-v1\n' > "$marker_dir/.betterbird-settings-backup"
+        (cd "$marker_dir" && zip -q "$temp_archive" .betterbird-settings-backup) || marker_status=$?
+        rm -rf -- "$marker_dir"
+        if ((marker_status != 0)) || ! unzip -tqq "$temp_archive"; then
+            rm -f -- "$temp_archive"
+            _betterbird_error 'Archive verification failed; previous backup remains unchanged.'
+            return 1
+        fi
     fi
     
     # Replace the old archive only after the new one has been verified.
@@ -292,8 +375,10 @@ betterbird_import_settings() {
         return 2
     fi
     
-    local archive="$1" profile="$2" parent staging entry
+    local archive="$1" profile="$2" parent staging entry aes_helper
+    local password_file="${BETTERBIRD_BACKUP_PASSWORD_FILE:-}"
     _betterbird_check_tools || return 1
+    aes_helper="$(_betterbird_aes_helper)" || return "$?"
     [[ -f "$archive" ]] || { _betterbird_error "Archive not found: $archive"; return 1; }
     archive="$(realpath -e -- "$archive")" || return 1
     profile="$(realpath -m -- "$profile")" || return 1
@@ -313,23 +398,30 @@ betterbird_import_settings() {
         fi
     fi
     
-    if ! unzip -tqq "$archive" ||
-    [[ "$(unzip -p "$archive" .betterbird-settings-backup 2>/dev/null)" != 'betterbird-settings-backup-v1' ]]; then
-        _betterbird_error 'Archive is invalid or was not created by this script.'
-        return 1
+    if [[ -z "$aes_helper" ]]; then
+        if ! unzip -tqq "$archive" ||
+            [[ "$(unzip -p "$archive" .betterbird-settings-backup 2>/dev/null)" != 'betterbird-settings-backup-v1' ]]; then
+            _betterbird_error 'Archive is invalid or was not created by this script. For an encrypted ZIP, set BETTERBIRD_BACKUP_ENCRYPT=1.'
+            return 1
+        fi
+
+        # Reject unsafe paths in a ZIP before extracting anything.
+        while IFS= read -r entry; do
+            case "$entry" in
+                /*|../*|*/../*|*/..|./*|*\\*|*'//'*)
+                    _betterbird_error "Unsafe path in archive: $entry"
+                    return 1 ;;
+            esac
+        done < <(unzip -Z -1 "$archive")
     fi
     
-    # Reject unsafe paths in a ZIP before extracting anything.
-    while IFS= read -r entry; do
-        case "$entry" in
-            /*|../*|*/../*|*/..|./*|*\\*|*'//'*)
-                _betterbird_error "Unsafe path in archive: $entry"
-            return 1 ;;
-        esac
-    done < <(unzip -Z -1 "$archive")
-    
     staging="$(mktemp -d -- "$parent/.betterbird-restore.XXXXXXXX")" || return 1
-    if ! unzip -qq "$archive" -d "$staging"; then
+    if [[ -n "$aes_helper" ]]; then
+        if ! python3 "$aes_helper" restore "$archive" "$password_file" "$staging"; then
+            rm -rf -- "$staging"
+            return 1
+        fi
+    elif ! unzip -qq "$archive" -d "$staging"; then
         rm -rf -- "$staging"
         _betterbird_error 'Could not extract the archive.'
         return 1

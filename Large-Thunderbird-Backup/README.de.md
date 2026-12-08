@@ -10,6 +10,7 @@ Geeignet für native und Flatpak-Installationen, manuelle Sicherungen und die In
 
 - Das Profil automatisch auswählen oder einen Profilpfad vorgeben.
 - Ausgewählte Profileinstellungen in ein ZIP-Archiv exportieren.
+- Neue Sicherungen optional mit AES-256 verschlüsseln.
 - Einstellungen in einem neuen oder leeren Profilverzeichnis wiederherstellen.
 - Betterbird und Thunderbird einschließlich Flatpak-Installationen unterstützen.
 - Laufenden Mailclient optional erkennen, beenden und erneut starten.
@@ -208,6 +209,29 @@ Der Import überprüft die Integrität des Archivs und die Kennzeichnung des Sic
 
 Wähle oder registriere das wiederhergestellte Verzeichnis anschließend über die Profilverwaltung des Mailclients. Das Skript aktualisiert `profiles.ini` nicht und startet das wiederhergestellte Profil nicht automatisch. Überprüfe vor der Verwendung die Kontopfade und Einstellungen, insbesondere bei einem Wechsel zwischen Installationen.
 
+### ZIP mit einem Passwort schützen
+
+Lege `backup-aes-zip.py` neben `betterbird-backup.sh`. Der Passwortschutz verwendet Python ab Version 3.9 und `pyzipper` ab Version 0.4.0. Das Skript prüft diese Abhängigkeiten, bevor es ein verschlüsseltes Backup startet oder den Mailclient beendet. Fehlt eine Abhängigkeit, bricht es mit einem Installationshinweis ab. Sind Systempakete nötig, nennt der Hinweis passende Befehle für Arch/Manjaro, Debian/Ubuntu und Fedora. Unverschlüsselte Backups benötigen weder Python noch `pyzipper`.
+
+Bei Bedarf kannst du `pyzipper` in einer virtuellen Umgebung installieren. Aktiviere die Umgebung vor dem Aufruf der Skripte:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install 'pyzipper>=0.4.0'
+```
+
+Setze `BETTERBIRD_BACKUP_ENCRYPT=1` beim Export und beim Import. Die Passworteingabe bleibt im Terminal unsichtbar. Beim Export fragt das Skript zusätzlich nach einer Bestätigung.
+
+```bash
+BETTERBIRD_BACKUP_ENCRYPT=1 ./betterbird-backup.sh export "$HOME/backups/mail-settings-aes.zip"
+BETTERBIRD_BACKUP_ENCRYPT=1 ./betterbird-backup.sh import "$HOME/backups/mail-settings-aes.zip" "$HOME/restored-profile"
+```
+
+Für unbeaufsichtigte Läufe kannst du `BETTERBIRD_BACKUP_PASSWORD_FILE` auf den absoluten Pfad zu einer Datei setzen, die das Passwort in einer Zeile enthält. Das aktiviert ebenfalls die Verschlüsselung. Beschränke die Dateirechte auf `600` und bewahre die Passwortdatei getrennt vom Backup auf. Beide Variablen funktionieren auch mit `mailclient_backup_with_restart`. Der Job benötigt eine Python-Umgebung mit installiertem `pyzipper`.
+
+Die Einstellungen gelten pro Aufruf. Ohne beide Optionen verwendet das Skript das bisherige unverschlüsselte ZIP-Format. AES verschlüsselt die Dateiinhalte. Die Dateinamen bleiben sichtbar. Bewahre das Passwort separat auf, damit du das Archiv später wiederherstellen kannst.
+
 ### Exportskript als Bash-Bibliothek verwenden
 
 ```bash
@@ -252,7 +276,7 @@ Das Exportskript verwendet eine ausgewählte Liste von Profildateien und -verzei
 
 ## Sicherheit und Einschränkungen
 
-- Archive enthalten möglicherweise sensible Zugangsdaten, Schlüssel und persönliche Daten. Sie werden durch die Skripte nicht verschlüsselt. Bewahre sie sicher auf und verwende zur Wiederherstellung ausschließlich vertrauenswürdige Archive.
+- Archive enthalten möglicherweise sensible Zugangsdaten, Schlüssel und persönliche Daten. Aktiviere für Archive mit Passwortschutz die optionale AES-256-Verschlüsselung. Verwende zur Wiederherstellung ausschließlich vertrauenswürdige Archive.
 - Die Prozesserkennung basiert auf Linux-Prozessinformationen, Kommandozeilenargumenten und Flatpak-Instanzinformationen. Ungewöhnliche Programmstarter, individuelle Profilpfade oder mehrere Instanzen können Probleme bei der Erkennung oder beim Neustart verursachen.
 - Die automatische Auswahl bei laufendem Mailclient benötigt Zugriff auf dessen geöffnete Profilsperre unter `/proc`. Bei eingeschränktem Prozesszugriff oder speziellen Dateisystemen kann ein expliziter Profilpfad nötig sein.
 - Der automatische Neustart erfordert eine erreichbare Benutzersitzung und einen D-Bus-Socket. Die Ausführung über cron, systemd oder als root kann eine zusätzliche Sitzungskonfiguration erfordern. Bei als root erstellten Archiven muss möglicherweise auch der Dateieigentümer angepasst werden.
