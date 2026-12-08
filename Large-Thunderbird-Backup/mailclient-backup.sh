@@ -213,8 +213,12 @@ _mailclient_check_profile_option() {
 }
 
 _mailclient_aes_tool() {
-    local encrypt="$1" password_file="$2"
+    local encrypt="$1" password_file="$2" archive="$3"
     if [[ "$encrypt" != 1 && -z "$password_file" ]]; then
+        if [[ "${archive,,}" == *.7z ]]; then
+            _mailclient_backup_error 'A .7z backup requires --encrypt or --password-file PATH.'
+            return 2
+        fi
         if [[ "${BETTERBIRD_BACKUP_ENCRYPT:-0}" != 0 || -n "${BETTERBIRD_BACKUP_PASSWORD_FILE:-}" ]]; then
             _mailclient_backup_error 'Use --encrypt or --password-file PATH in place of the previous backup encryption variables.'
             return 2
@@ -234,11 +238,29 @@ _mailclient_aes_tool() {
     realpath -e -- "$executable"
 }
 
+_mailclient_aes_file_list() (
+    local file
+    set -o pipefail
+    # Give 7-Zip explicit profile-relative paths. Do not follow symlinks or
+    # open special files such as FIFOs, which can block while being read.
+    find -P "${@/#/./}" \
+        \( -type d \( -name cache2 -o -name startupCache -o -name cur -o -name new -o -name tmp \) -prune \) -o \
+        \( -type f ! -name '*.msf' -o -type d -empty \) -print0 |
+        while IFS= read -r -d '' file; do
+            if [[ "$file" == *$'\n'* || "$file" == *$'\r'* ]]; then
+                _mailclient_backup_error 'A profile filename contains a line break and cannot be passed to 7-Zip.'
+                return 1
+            fi
+            # Quotes keep leading or trailing spaces in a list-file entry.
+            printf '"%s"\n' "${file#./}"
+        done
+)
+
 _mailclient_aes_archive() (
     # Keep the password out of the command line, environment and Bash trace.
     set +x
-    local action="$1" tool="$2" archive="$3" password_file="$4"
-    shift 4
+    local action="$1" tool="$2" archive="$3" password_file="$4" format="$5"
+    shift 5
     local password='' confirmation='' extra=''
     if [[ -n "$password_file" ]]; then
         {
@@ -273,27 +295,50 @@ _mailclient_aes_archive() (
     fi
 
     if [[ "$action" == create ]]; then
-        if ! (export LC_ALL=C; [[ "$password" =~ ^[[:print:]]+$ ]]); then
+        if [[ "$format" == zip ]] && ! (export LC_ALL=C; [[ "$password" =~ ^[[:print:]]+$ ]]); then
             _mailclient_backup_error '7-Zip requires printable ASCII characters in new ZIP passwords.'
             return 1
         fi
-        printf '%s\n' "$password" | "$tool" a -tzip -mem=AES256 -p -spd \
-            '-xr!cache2' '-xr!startupCache' '-xr!*.msf' '-xr!cur' '-xr!new' '-xr!tmp' \
-            -- "$archive" "${@/#/./}" >/dev/null || return 1
+        if [[ ! -f prefs.js || -L prefs.js ]]; then
+            _mailclient_backup_error 'Encrypted backups require prefs.js to be a regular file in the profile.'
+            return 1
+        fi
+        local file_list="${archive%/*}/entries.txt"
+        local -a encryption_options=(-mem=AES256) update_passwords=("$password")
+        if [[ "$format" == 7z ]]; then
+            encryption_options=(-mhe=on)
+            # Opening the encrypted header and writing the update each prompt.
+            update_passwords+=("$password")
+        fi
+        printf 'Collecting files for encrypted backup...\n'
+        _mailclient_aes_file_list "$@" > "$file_list" || return 1
+        printf 'Creating encrypted %s archive...\n' "$format"
+        printf '%s\n' "$password" | "$tool" a "-t$format" "${encryption_options[@]}" -p -spd -spf \
+            -scsUTF-8 -mmt=1 -mx=3 "$archive" "@$file_list" >/dev/null || return 1
         (
             cd -- "${archive%/*}" || exit 1
-            printf '%s\n' "$password" | "$tool" a -tzip -mem=AES256 -p -- \
+            printf '%s\n' "${update_passwords[@]}" | "$tool" a "-t$format" "${encryption_options[@]}" -p -mmt=1 -- \
                 "$archive" .mailclient-settings-backup >/dev/null
         ) || return 1
-        printf '%s\n' "$password" | "$tool" t -tzip -- "$archive" >/dev/null
+        printf 'Verifying encrypted %s archive...\n' "$format"
+        printf '%s\n' "$password" | "$tool" t "-t$format" -mmt=1 -- "$archive" >/dev/null
     else
-        local listing line regular=0
-        listing="$("$tool" l -tzip -slt -ba -- "$archive")" || return 1
+        local staging="$1" listing line paths marker regular=0
+        local -a members=()
+        if [[ "$format" == 7z ]]; then
+            listing="$(printf '%s\n' "$password" | "$tool" l -t7z -slt -ba -- "$archive")" || return 1
+        else
+            listing="$("$tool" l -tzip -slt -ba -- "$archive")" || return 1
+            paths="$(unzip -Z -1 "$archive")" || return 1
+        fi
         while IFS= read -r line; do
             case "$line" in
+                'Path = '*)
+                    if [[ "$format" == 7z ]]; then members+=("${line#Path = }"); fi ;;
                 'Folder = -') regular=1 ;;
                 'Folder = +') regular=0 ;;
                 'Method = AES-256 '*) ;;
+                'Method = '*7zAES:*) ;;
                 'Method = '*)
                     if (( regular )); then
                         _mailclient_backup_error 'The archive contains a file without AES-256 encryption.'
@@ -301,13 +346,21 @@ _mailclient_aes_archive() (
                     fi ;;
             esac
         done <<< "$listing"
-        printf '%s\n' "$password" | "$tool" x -tzip -snl- -snh- "-o$1" -- "$archive" >/dev/null
+        if [[ "$format" == 7z ]]; then
+            paths="$(printf '%s\n' "${members[@]}")"
+        fi
+        marker="$(_mailclient_find_archive_marker <<< "$paths")" || return 1
+        printf '%s\n' "$password" | "$tool" x "-t$format" -snl- -snh- "-o$staging" -- "$archive" >/dev/null || return 1
+        if [[ ! -f "$staging/$marker" || "$(<"$staging/$marker")" != "${marker#.}-v1" ]]; then
+            _mailclient_backup_error 'Invalid settings backup marker.'
+            return 1
+        fi
+        rm -f -- "$staging/$marker"
     fi
 )
 
 _mailclient_find_archive_marker() {
-    local archive="$1" listing entry marker=''
-    listing="$(unzip -Z -1 "$archive")" || return 1
+    local entry marker=''
     while IFS= read -r entry; do
         case "$entry" in
             /*|../*|*/../*|*/..|./*|*\\*|*'//'*)
@@ -316,9 +369,9 @@ _mailclient_find_archive_marker() {
             .mailclient-settings-backup) marker="$entry" ;;
             .betterbird-settings-backup) marker="${marker:-$entry}" ;;
         esac
-    done <<< "$listing"
+    done
     if [[ -z "$marker" ]]; then
-        _mailclient_backup_error 'The ZIP does not contain a settings backup marker.'
+        _mailclient_backup_error 'The archive does not contain a settings backup marker.'
         return 1
     fi
     printf '%s\n' "$marker"
@@ -326,7 +379,7 @@ _mailclient_find_archive_marker() {
 
 _mailclient_check_closed() {
     local profile="$1" status
-    
+
     # When sourced together with the session manager, use its exact same
     # process detection instead of a separate pgrep -x heuristic.
     if declare -F _mailclient_profile_running >/dev/null 2>&1; then
@@ -347,7 +400,7 @@ _mailclient_check_closed() {
             return 1
         fi
     fi
-    
+
     # Leftover lock files alone are not proof of a live process.
     if [[ -e "$profile/.parentlock" || -L "$profile/.parentlock" ||
         -e "$profile/lock" || -L "$profile/lock" ]]; then
@@ -356,22 +409,34 @@ _mailclient_check_closed() {
 }
 
 mailclient_export_settings() (
-    local -A options=()
+    local -A options=() listed_entries=()
     local -a positionals=() entries=()
     _mailclient_parse_options export "$@" || return "$?"
     set -- "${positionals[@]}"
     if (( $# < 1 || $# > 2 )); then
-        _mailclient_backup_error 'Usage: mailclient_export_settings <archive.zip> [profile | --profile PATH] [--encrypt | --password-file PATH]'
+        _mailclient_backup_error 'Usage: mailclient_export_settings <archive> [profile | --profile PATH] [--encrypt | --password-file PATH]'
         return 2
     fi
-    
+
     local archive="$1" profile="${options[profile]:-${2:-}}"
-    local archive_dir temp_archive work_dir entry file dir aes_tool
+    local archive_dir temp_archive work_dir entry file dir aes_tool format=zip
     local password_file="${options[password-file]:-}"
-    
+
     _mailclient_check_profile_option "$profile" || return "$?"
+    case "$archive" in
+        ''|*/|.|..|*/.|*/..)
+            _mailclient_backup_error 'Pass a filename or archive base name.'
+            return 2 ;;
+    esac
     _mailclient_check_tools || return 1
-    aes_tool="$(_mailclient_aes_tool "${options[encrypt]:-0}" "$password_file")" || return "$?"
+    aes_tool="$(_mailclient_aes_tool "${options[encrypt]:-0}" "$password_file" "$archive")" || return "$?"
+    case "${archive,,}" in
+        *.7z) format=7z ;;
+        *.zip) ;;
+        *)
+            if [[ -n "$aes_tool" ]]; then format=7z; fi
+            archive="$archive.$format" ;;
+    esac
     if [[ -n "$password_file" ]]; then
         password_file="$(realpath -e -- "$password_file")" || return 1
     fi
@@ -382,11 +447,11 @@ mailclient_export_settings() (
     profile="$(realpath -e -- "$profile")" || return 1
     archive="$(realpath -m -- "$archive")" || return 1
     archive_dir="$(dirname -- "$archive")"
-    
+
     case "$archive" in
         "$profile"/*) _mailclient_backup_error 'Archive must be outside the profile directory.'; return 1 ;;
     esac
-    
+
     _mailclient_check_closed "$profile" || return 1
     [[ -f "$profile/prefs.js" ]] || {
         _mailclient_backup_error 'The profile directory is missing prefs.js.'
@@ -396,19 +461,17 @@ mailclient_export_settings() (
         printf 'Exporting profile: %s\n' "$profile"
     fi
     mkdir -p -- "$archive_dir" || return 1
-    
+
     # Stage the ZIP on the destination filesystem for an atomic replacement.
-    umask 077
     work_dir="$(mktemp -d -- "$archive_dir/.mailclient-backup.XXXXXXXX")" || return 1
     trap 'rm -rf -- "$work_dir"' EXIT
-    temp_archive="$work_dir/settings.zip"
+    temp_archive="$work_dir/settings.$format"
     printf 'mailclient-settings-backup-v1\n' > "$work_dir/.mailclient-settings-backup" || return 1
 
     # Run file discovery and zip from inside the profile, preserving relative paths.
     (
-        umask 077
         cd -- "$profile" || exit 1
-        
+
         for entry in \
         prefs.js user.js session.json xulstore.json folderTree.json \
         panacea.dat virtualFolders.dat folderCache.json \
@@ -420,9 +483,12 @@ mailclient_export_settings() (
         addonStartup.json.lz4 addons.json containers.json \
         calendar-data extensions chrome storage \
         abook.mab history.mab; do
-            [[ -e "$entry" ]] && entries+=("$entry")
+            if [[ -e "$entry" ]]; then
+                entries+=("$entry")
+                listed_entries["$entry"]=1
+            fi
         done
-        
+
         # Include top-level SQLite databases (address books, calendars, add-ons),
         # including WAL files, but not the rebuildable global search index.
         while IFS= read -r -d '' file; do
@@ -430,12 +496,14 @@ mailclient_export_settings() (
             case "$file" in
                 global-messages-db.sqlite|global-messages-db.sqlite-wal|global-messages-db.sqlite-shm|cache2.sqlite*) continue ;;
             esac
+            # Some databases are already in the explicit list above.
+            [[ -z "${listed_entries[$file]:-}" ]] || continue
             entries+=("$file")
             done < <(find . -maxdepth 1 -type f \( \
             -name '*.sqlite' -o -name '*.sqlite-wal' -o -name '*.sqlite-shm' -o \
             -name '*.db-wal' -o -name '*.db-shm' \
         \) -print0)
-        
+
         # Include message filter rules and POP3 download state, not messages.
         for dir in ImapMail Mail News; do
             [[ -d "$dir" ]] || continue
@@ -445,19 +513,19 @@ mailclient_export_settings() (
                 -name 'msgFilterRules.dat' -o -name 'popstate.dat' \
             \) -print0)
         done
-        
+
         ((${#entries[@]} > 0)) || { _mailclient_backup_error 'No settings files found.'; exit 1; }
 
         if [[ -n "$aes_tool" ]]; then
-            _mailclient_aes_archive create "$aes_tool" "$temp_archive" "$password_file" "${entries[@]}"
+            _mailclient_aes_archive create "$aes_tool" "$temp_archive" "$password_file" "$format" "${entries[@]}"
             exit "$?"
         fi
-        
+
         # Avoid cache/mail files even if they appear inside a selected directory.
         zip -q -r "$temp_archive" "${entries[@]}" \
         -x '*/cache2/*' '*/startupCache/*' '*.msf' \
         '*/cur/*' '*/new/*' '*/tmp/*'
-    ) || { _mailclient_backup_error 'ZIP creation or verification failed.'; return 1; }
+    ) || { _mailclient_backup_error 'Archive creation or verification failed.'; return 1; }
 
     if [[ -z "$aes_tool" ]]; then
         if ! (cd -- "$work_dir" && zip -q "$temp_archive" .mailclient-settings-backup) ||
@@ -473,7 +541,6 @@ mailclient_export_settings() (
         _mailclient_backup_error 'Could not replace the archive.'
         return 1
     fi
-    chmod 600 -- "$archive" || return 1
     printf 'Backup created: %s\n' "$archive"
 )
 
@@ -483,20 +550,31 @@ mailclient_import_settings() {
     _mailclient_parse_options import "$@" || return "$?"
     set -- "${positionals[@]}"
     if (( $# != 2 )); then
-        _mailclient_backup_error 'Usage: mailclient_import_settings <archive.zip> <new-empty-profile> [--encrypt | --password-file PATH]'
+        _mailclient_backup_error 'Usage: mailclient_import_settings <archive> <new-empty-profile> [--encrypt | --password-file PATH]'
         return 2
     fi
-    
-    local archive="$1" profile="$2" parent staging aes_tool marker expected_version
+
+    local archive="$1" profile="$2" parent staging aes_tool marker paths format=zip
     local password_file="${options[password-file]:-}"
+    if [[ -n "$archive" && ! -f "$archive" && "${archive,,}" != *.zip && "${archive,,}" != *.7z ]]; then
+        if [[ -f "$archive.zip" && -f "$archive.7z" ]]; then
+            _mailclient_backup_error "Both $archive.zip and $archive.7z exist. Pass the archive filename with its extension."
+            return 2
+        elif [[ -f "$archive.7z" ]]; then
+            archive="$archive.7z"
+        elif [[ -f "$archive.zip" ]]; then
+            archive="$archive.zip"
+        fi
+    fi
     _mailclient_check_tools || return 1
-    aes_tool="$(_mailclient_aes_tool "${options[encrypt]:-0}" "$password_file")" || return "$?"
+    aes_tool="$(_mailclient_aes_tool "${options[encrypt]:-0}" "$password_file" "$archive")" || return "$?"
+    if [[ "${archive,,}" == *.7z ]]; then format=7z; fi
     [[ -f "$archive" ]] || { _mailclient_backup_error "Archive not found: $archive"; return 1; }
     archive="$(realpath -e -- "$archive")" || return 1
     profile="$(realpath -m -- "$profile")" || return 1
     parent="$(dirname -- "$profile")"
     [[ -d "$parent" ]] || { _mailclient_backup_error "Parent directory does not exist: $parent"; return 1; }
-    
+
     _mailclient_check_closed "$profile" || return 1
     if [[ -L "$profile" ]]; then
         _mailclient_backup_error 'Destination cannot be a symbolic link.'
@@ -509,12 +587,12 @@ mailclient_import_settings() {
             return 1
         fi
     fi
-    
-    marker="$(_mailclient_find_archive_marker "$archive")" || return 1
-    expected_version="${marker#.}-v1"
+
     if [[ -z "$aes_tool" ]]; then
+        paths="$(unzip -Z -1 "$archive")" || return 1
+        marker="$(_mailclient_find_archive_marker <<< "$paths")" || return 1
         if ! unzip -tqq "$archive" ||
-            [[ "$(unzip -p "$archive" "$marker" 2>/dev/null)" != "$expected_version" ]]; then
+            [[ "$(unzip -p "$archive" "$marker" 2>/dev/null)" != "${marker#.}-v1" ]]; then
             _mailclient_backup_error 'Archive is invalid or was not created by this script. For an encrypted ZIP, use --encrypt or --password-file PATH.'
             return 1
         fi
@@ -522,9 +600,7 @@ mailclient_import_settings() {
 
     staging="$(mktemp -d -- "$parent/.mailclient-restore.XXXXXXXX")" || return 1
     if [[ -n "$aes_tool" ]]; then
-        if ! _mailclient_aes_archive restore "$aes_tool" "$archive" "$password_file" "$staging" ||
-            [[ ! -f "$staging/$marker" ]] ||
-            [[ "$(<"$staging/$marker")" != "$expected_version" ]]; then
+        if ! _mailclient_aes_archive restore "$aes_tool" "$archive" "$password_file" "$format" "$staging"; then
             rm -rf -- "$staging"
             _mailclient_backup_error 'Could not restore the encrypted settings archive.'
             return 1
@@ -533,14 +609,15 @@ mailclient_import_settings() {
         rm -rf -- "$staging"
         _mailclient_backup_error 'Could not extract the archive.'
         return 1
+    else
+        rm -f -- "$staging/$marker"
     fi
-    rm -f -- "$staging/$marker"
     if [[ ! -f "$staging/prefs.js" ]]; then
         rm -rf -- "$staging"
         _mailclient_backup_error 'The restored settings do not contain prefs.js.'
         return 1
     fi
-    
+
     # Move the prepared directory into place; do not merge with any old profile.
     if [[ -d "$profile" ]] && ! rmdir -- "$profile"; then
         rm -rf -- "$staging"
@@ -563,7 +640,7 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
         export) shift; mailclient_export_settings "$@" ;;
         import) shift; mailclient_import_settings "$@" ;;
         *)
-            printf 'Usage:\n  %s export <archive.zip> [--profile PATH] [--encrypt | --password-file PATH]\n  %s import <archive.zip> <new-empty-profile> [--encrypt | --password-file PATH]\n' "$0" "$0" >&2
+            printf 'Usage:\n  %s export <archive> [--profile PATH] [--encrypt | --password-file PATH]\n  %s import <archive> <new-empty-profile> [--encrypt | --password-file PATH]\n' "$0" "$0" >&2
             if [[ "${1:-}" == --help ]]; then exit 0; fi
         exit 2 ;;
     esac

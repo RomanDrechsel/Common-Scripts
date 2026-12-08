@@ -17,7 +17,7 @@ Suitable for native and Flatpak installations, manual backups and integration in
 - Skip restarting the client if it was not running before the backup.
 - Verify the ZIP archive before replacing an existing backup.
 - Refuse to export a profile when a matching running mail client is detected.
-- Restrict backup archive permissions to `600`.
+- Use the caller's file creation mask (`umask`) when creating backup archives.
 
 ## Scripts
 
@@ -95,6 +95,10 @@ Locations may vary. Always verify the actual profile path. Native Betterbird and
 
 ## Usage
 
+Pass an archive base name such as `mail-settings`. The scripts append `.zip` for an unencrypted backup or `.7z` when you supply `--encrypt` or `--password-file PATH`. An explicit `.zip` or `.7z` selects that format. On import, a base name looks up the matching archive. If both formats exist for that name, specify the complete filename.
+
+See [Cron backup examples](#run-the-backup-with-cron) for scheduled backups with or without a password.
+
 Update existing scripts and Cron jobs to use the new filename, `mailclient-backup.sh`, and pass profile and encryption settings as shown below. This release can restore archives created by older releases.
 
 All paths in the following examples are placeholders. Replace them with your actual paths.
@@ -104,16 +108,16 @@ All paths in the following examples are placeholders. Replace them with your act
 Close the mail client first, then run:
 
 ```bash
-./mailclient-backup.sh export "$HOME/backups/mail-settings.zip"
+./mailclient-backup.sh export "$HOME/backups/mail-settings"
 
-./mailclient-backup.sh export "$HOME/backups/mail-settings.zip" \
+./mailclient-backup.sh export "$HOME/backups/mail-settings" \
     --profile "$HOME/.thunderbird/xxxxxxxx.default-release"
 ```
 
 Syntax:
 
 ```text
-mailclient-backup.sh export <archive.zip> [--profile PATH] [--encrypt | --password-file PATH]
+mailclient-backup.sh export <archive> [--profile PATH] [--encrypt | --password-file PATH]
 ```
 
 The archive must be outside the profile directory. Missing archive parent directories are created automatically. An existing archive is replaced only after the new archive has been verified.
@@ -123,11 +127,11 @@ The archive must be outside the profile directory. Missing archive parent direct
 Run the session manager directly from Bash or Zsh. Keep both scripts in the same directory.
 
 ```bash
-./mailclient-session-backup.sh "$HOME/backups/mail-settings.zip"
+./mailclient-session-backup.sh "$HOME/backups/mail-settings"
 ```
 
 ```text
-mailclient-session-backup.sh <archive.zip> [--profile PATH] [--client CLIENT]
+mailclient-session-backup.sh <archive> [--profile PATH] [--client CLIENT]
                               [--user USER] [--mode MODE] [--encrypt | --password-file PATH]
 ```
 
@@ -143,7 +147,7 @@ mailclient-session-backup.sh <archive.zip> [--profile PATH] [--client CLIENT]
 Examples:
 
 ```bash
-./mailclient-session-backup.sh "$HOME/backups/mail-settings.zip" \
+./mailclient-session-backup.sh "$HOME/backups/mail-settings" \
     --mode native
 
 ./mailclient-session-backup.sh "$HOME/backups/thunderbird.zip" \
@@ -173,7 +177,7 @@ Close the mail client manually before restoring:
 
 ```bash
 ./mailclient-backup.sh import \
-    "$HOME/backups/mail-settings.zip" \
+    "$HOME/backups/mail-settings" \
     "$HOME/.thunderbird/restored-profile"
 ```
 
@@ -181,7 +185,7 @@ Syntax:
 [English](README.md)
 
 ```text
-mailclient-backup.sh import <archive.zip> <new-empty-profile> [--encrypt | --password-file PATH]
+mailclient-backup.sh import <archive> <new-empty-profile> [--encrypt | --password-file PATH]
 ```
 
 The destination must not exist or must be an empty directory. Its parent directory must already exist. Existing non-empty profiles are never overwritten or merged.
@@ -190,7 +194,7 @@ The importer checks archive integrity and the backup format marker, extracts int
 
 After restoring, select or register the restored directory using the mail client's profile manager. The script does not update `profiles.ini` or automatically launch the restored profile. Review account paths and settings before using it, especially when migrating between installations.
 
-### Password-protect the ZIP
+### Password-protect the archive
 
 Encrypted backups use system-installed 7-Zip (`7zz` or `7z`). If it is
 missing, the scripts stop before creating the backup or closing the mail
@@ -216,11 +220,11 @@ commands.
 Pass `--encrypt` for the export and import. The password
 prompt hides input and asks for confirmation on export. For new ZIPs, use
 printable ASCII characters. AES-256 protects file contents and leaves
-filenames visible.
+filenames visible in a ZIP. Use a base name or a `.7z` filename with `--encrypt` or `--password-file PATH` to encrypt the archive header as well. This hides both the filenames and the individual file sizes. You can use the same base name when restoring. The encrypted exporter skips symbolic links and special files. It reports when it starts collecting files, creating the ZIP and verifying it.
 
 ```bash
-./mailclient-backup.sh export "$HOME/backups/mail-settings-aes.zip" --encrypt
-./mailclient-backup.sh import "$HOME/backups/mail-settings-aes.zip" "$HOME/restored-profile" --encrypt
+./mailclient-backup.sh export "$HOME/backups/mail-settings-aes" --encrypt
+./mailclient-backup.sh import "$HOME/backups/mail-settings-aes" "$HOME/restored-profile" --encrypt
 ```
 
 ### Run the backup with Cron
@@ -235,7 +239,7 @@ session.
 Without password protection:
 
 ```cron
-15 3 * * * /usr/bin/bash /home/roman/.local/lib/thunderbird-backup/mailclient-session-backup.sh /home/roman/backups/mail-settings.zip
+15 3 * * * /usr/bin/bash /home/roman/.local/lib/thunderbird-backup/mailclient-session-backup.sh /home/roman/backups/mail-settings
 ```
 
 For password protection, create a password file with permissions `600`
@@ -250,7 +254,7 @@ chmod 600 "$password_file"
 ```
 
 ```cron
-15 3 * * * /usr/bin/bash /home/roman/.local/lib/thunderbird-backup/mailclient-session-backup.sh /home/roman/backups/mail-settings-aes.zip --password-file /home/roman/.config/thunderbird-backup/zip-password
+15 3 * * * /usr/bin/bash /home/roman/.local/lib/thunderbird-backup/mailclient-session-backup.sh /home/roman/backups/mail-settings-aes --password-file /home/roman/.config/thunderbird-backup/zip-password
 ```
 
 Keep the password file separate from the ZIP. You can also use

@@ -17,13 +17,13 @@ Geeignet für native und Flatpak-Installationen, manuelle Sicherungen und die In
 - Kein Neustart, wenn der Mailclient vor der Sicherung nicht lief.
 - ZIP-Archiv vor dem Ersetzen einer bestehenden Sicherung überprüfen.
 - Export verweigern, wenn ein passender laufender Mailclient erkannt wird.
-- Dateiberechtigungen des Sicherungsarchivs auf `600` beschränken.
+- Beim Anlegen von Sicherungsarchiven die `umask` des Aufrufs verwenden.
 
 ## Skripte
 
-| Skript                         | Aufgabe                                                                                                                                                              |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mailclient-backup.sh`         | Export und Import von Profileinstellungen. Kann direkt ausgeführt oder aus einem anderen Bash-Skript eingebunden werden.                                             |
+| Skript                         | Aufgabe                                                                                                                                         |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mailclient-backup.sh`         | Export und Import von Profileinstellungen. Kann direkt ausgeführt oder aus einem anderen Bash-Skript eingebunden werden.                        |
 | `mailclient-session-backup.sh` | Mailclient vor dem Export erkennen und beenden sowie anschließend erneut starten. Kann direkt ausgeführt oder mit `mailclient-backup.sh` in Bash eingebunden werden. |
 
 Die Sitzungsverwaltung ist optional, wenn du den Mailclient vor dem Export oder Import manuell schließt.
@@ -95,6 +95,10 @@ Die Speicherorte können abweichen. Überprüfe stets den tatsächlichen Profilp
 
 ## Verwendung
 
+Übergib einen Basisnamen wie `mail-settings`. Das Skript ergänzt für ein unverschlüsseltes Backup `.zip` und bei `--encrypt` oder `--password-file PATH` die Endung `.7z`. Mit einer ausdrücklich angegebenen Endung `.zip` oder `.7z` wählst du das jeweilige Format. Beim Import sucht das Skript zum Basisnamen das passende Archiv. Sind beide Formate vorhanden, gib den vollständigen Dateinamen an.
+
+Unter [Backup als Cronjob ausführen](#backup-als-cronjob-ausführen) findest du Beispiele mit und ohne Passwortschutz.
+
 Aktualisiere in bestehenden Skripten und Cronjobs den Dateinamen auf `mailclient-backup.sh`. Verwende für die Profil- und Verschlüsselungseinstellungen die unten gezeigten Parameter. Die neue Version kann Sicherungsarchive aus älteren Versionen wiederherstellen.
 
 Alle Pfade in den folgenden Beispielen sind Platzhalter. Ersetze sie durch deine tatsächlichen Pfade.
@@ -104,16 +108,16 @@ Alle Pfade in den folgenden Beispielen sind Platzhalter. Ersetze sie durch deine
 Schließe zunächst den Mailclient und führe anschließend Folgendes aus:
 
 ```bash
-./mailclient-backup.sh export "$HOME/backups/mail-settings.zip"
+./mailclient-backup.sh export "$HOME/backups/mail-settings"
 
-./mailclient-backup.sh export "$HOME/backups/mail-settings.zip" \
+./mailclient-backup.sh export "$HOME/backups/mail-settings" \
     --profile "$HOME/.thunderbird/xxxxxxxx.default-release"
 ```
 
 Syntax:
 
 ```text
-mailclient-backup.sh export <archive.zip> [--profile PATH] [--encrypt | --password-file PATH]
+mailclient-backup.sh export <archive> [--profile PATH] [--encrypt | --password-file PATH]
 ```
 
 Das Archiv muss außerhalb des Profilverzeichnisses liegen. Fehlende übergeordnete Verzeichnisse des Archivs werden automatisch erstellt. Ein vorhandenes Archiv wird erst nach erfolgreicher Überprüfung des neuen Archivs ersetzt.
@@ -123,27 +127,27 @@ Das Archiv muss außerhalb des Profilverzeichnisses liegen. Fehlende übergeordn
 Starte die Sitzungsverwaltung direkt aus Bash oder Zsh. Beide Skripte müssen im selben Verzeichnis liegen.
 
 ```bash
-./mailclient-session-backup.sh "$HOME/backups/mail-settings.zip"
+./mailclient-session-backup.sh "$HOME/backups/mail-settings"
 ```
 
 ```text
-mailclient-session-backup.sh <archive.zip> [--profile PATH] [--client CLIENT]
+mailclient-session-backup.sh <archive> [--profile PATH] [--client CLIENT]
                               [--user USER] [--mode MODE] [--encrypt | --password-file PATH]
 ```
 
-| Option                 | Beschreibung                                                                      |
-| ---------------------- | --------------------------------------------------------------------------------- |
-| `--profile PATH`       | Profilverzeichnis mit `prefs.js`. Standardmäßig automatische Auswahl.             |
-| `--client CLIENT`      | `auto`, `betterbird` oder `thunderbird`. Standardwert `auto`.                     |
-| `--user USER`          | Linux-Konto, unter dem der Mailclient läuft. Standardmäßig der aktuelle Benutzer. |
-| `--mode MODE`          | `auto`, `native`, `flatpak` oder `snap`. Standardwert `auto`.                     |
-| `--encrypt`            | Fragt das Archivpasswort im Terminal ab.                                          |
-| `--password-file PATH` | Aktiviert die Verschlüsselung und liest das Passwort aus einer Datei.             |
+| Option | Beschreibung |
+| --- | --- |
+| `--profile PATH` | Profilverzeichnis mit `prefs.js`. Standardmäßig automatische Auswahl. |
+| `--client CLIENT` | `auto`, `betterbird` oder `thunderbird`. Standardwert `auto`. |
+| `--user USER` | Linux-Konto, unter dem der Mailclient läuft. Standardmäßig der aktuelle Benutzer. |
+| `--mode MODE` | `auto`, `native`, `flatpak` oder `snap`. Standardwert `auto`. |
+| `--encrypt` | Fragt das Archivpasswort im Terminal ab. |
+| `--password-file PATH` | Aktiviert die Verschlüsselung und liest das Passwort aus einer Datei. |
 
 Beispiele:
 
 ```bash
-./mailclient-session-backup.sh "$HOME/backups/mail-settings.zip" \
+./mailclient-session-backup.sh "$HOME/backups/mail-settings" \
     --mode native
 
 ./mailclient-session-backup.sh "$HOME/backups/thunderbird.zip" \
@@ -173,14 +177,14 @@ Schließe den Mailclient vor der Wiederherstellung manuell:
 
 ```bash
 ./mailclient-backup.sh import \
-    "$HOME/backups/mail-settings.zip" \
+    "$HOME/backups/mail-settings" \
     "$HOME/.thunderbird/restored-profile"
 ```
 
 Syntax:
 
 ```text
-mailclient-backup.sh import <archive.zip> <new-empty-profile> [--encrypt | --password-file PATH]
+mailclient-backup.sh import <archive> <new-empty-profile> [--encrypt | --password-file PATH]
 ```
 
 Das Ziel darf noch nicht existieren oder muss ein leeres Verzeichnis sein. Das übergeordnete Verzeichnis muss bereits existieren. Vorhandene, nicht leere Profile werden niemals überschrieben oder zusammengeführt.
@@ -189,7 +193,7 @@ Der Import überprüft die Integrität des Archivs und die Kennzeichnung des Sic
 
 Wähle oder registriere das wiederhergestellte Verzeichnis anschließend über die Profilverwaltung des Mailclients. Das Skript aktualisiert `profiles.ini` nicht und startet das wiederhergestellte Profil nicht automatisch. Überprüfe vor der Verwendung die Kontopfade und Einstellungen, insbesondere bei einem Wechsel zwischen Installationen.
 
-### ZIP mit einem Passwort schützen
+### Archiv mit einem Passwort schützen
 
 Verschlüsselte Backups verwenden 7-Zip (`7zz` oder `7z`) aus der
 Systeminstallation. Fehlt es, bricht das Skript mit einem
@@ -197,16 +201,16 @@ Installationshinweis ab, bevor es das Backup anlegt oder den Mailclient
 beendet. Es liest die Distribution und ihre Familie aus `os-release`
 und gibt den passenden Installationsbefehl aus:
 
-| Distribution                                                     | Installationsbefehl                   |
-| ---------------------------------------------------------------- | ------------------------------------- |
-| Arch Linux, Manjaro                                              | `sudo pacman -S --needed 7zip`        |
-| Ubuntu, Linux Mint, Debian ab 12                                 | `sudo apt install 7zip`               |
-| Debian 11                                                        | `sudo apt install p7zip-full`         |
-| Fedora                                                           | `sudo dnf install 7zip`               |
-| RHEL und kompatible Distributionen mit passendem EPEL-Repository | `sudo dnf install 7zip`               |
-| openSUSE Leap, Tumbleweed                                        | `sudo zypper install 7zip`            |
-| Alpine Linux                                                     | `apk add 7zip` als root               |
-| Gentoo                                                           | `emerge --ask app-arch/7zip` als root |
+| Distribution | Installationsbefehl |
+| --- | --- |
+| Arch Linux, Manjaro | `sudo pacman -S --needed 7zip` |
+| Ubuntu, Linux Mint, Debian ab 12 | `sudo apt install 7zip` |
+| Debian 11 | `sudo apt install p7zip-full` |
+| Fedora | `sudo dnf install 7zip` |
+| RHEL und kompatible Distributionen mit passendem EPEL-Repository | `sudo dnf install 7zip` |
+| openSUSE Leap, Tumbleweed | `sudo zypper install 7zip` |
+| Alpine Linux | `apk add 7zip` als root |
+| Gentoo | `emerge --ask app-arch/7zip` als root |
 
 Unter Ubuntu liegt `7zip` im Universe-Repository. Für unbekannte
 Distributionen gibt das Skript einen allgemeinen Hinweis auf `7zz` und
@@ -217,11 +221,11 @@ Passworteingabe bleibt im Terminal unsichtbar. Beim Export fragt das
 Skript nach einer Bestätigung. Verwende für neue ZIPs druckbare
 ASCII-Zeichen, also beispielsweise Buchstaben ohne Umlaute, Ziffern
 und Sonderzeichen. AES-256 verschlüsselt die Dateiinhalte. Die Dateinamen
-bleiben sichtbar.
+bleiben bei einem ZIP sichtbar. Verwende einen Basisnamen oder die Endung `.7z` mit `--encrypt` oder `--password-file PATH`, um auch den Archivkopf zu verschlüsseln. Dadurch bleiben Dateinamen und Einzelgrößen verborgen. Beim Wiederherstellen kannst du denselben Basisnamen verwenden. Der verschlüsselte Export überspringt symbolische Links und Spezialdateien. Er meldet, wann er Dateien sammelt, das ZIP erstellt und es überprüft.
 
 ```bash
-./mailclient-backup.sh export "$HOME/backups/mail-settings-aes.zip" --encrypt
-./mailclient-backup.sh import "$HOME/backups/mail-settings-aes.zip" "$HOME/restored-profile" --encrypt
+./mailclient-backup.sh export "$HOME/backups/mail-settings-aes" --encrypt
+./mailclient-backup.sh import "$HOME/backups/mail-settings-aes" "$HOME/restored-profile" --encrypt
 ```
 
 ### Backup als Cronjob ausführen
@@ -236,7 +240,7 @@ Mailclients muss die grafische Benutzersitzung erreichbar sein.
 Ohne Passwortschutz:
 
 ```cron
-15 3 * * * /usr/bin/bash /home/roman/.local/lib/thunderbird-backup/mailclient-session-backup.sh /home/roman/backups/mail-settings.zip
+15 3 * * * /usr/bin/bash /home/roman/.local/lib/thunderbird-backup/mailclient-session-backup.sh /home/roman/backups/mail-settings
 ```
 
 Für den Passwortschutz lege eine Datei mit den Dateirechten `600` an
@@ -251,7 +255,7 @@ chmod 600 "$password_file"
 ```
 
 ```cron
-15 3 * * * /usr/bin/bash /home/roman/.local/lib/thunderbird-backup/mailclient-session-backup.sh /home/roman/backups/mail-settings-aes.zip --password-file /home/roman/.config/thunderbird-backup/zip-password
+15 3 * * * /usr/bin/bash /home/roman/.local/lib/thunderbird-backup/mailclient-session-backup.sh /home/roman/backups/mail-settings-aes --password-file /home/roman/.config/thunderbird-backup/zip-password
 ```
 
 Bewahre die Passwortdatei getrennt vom ZIP auf. Beim Wiederherstellen

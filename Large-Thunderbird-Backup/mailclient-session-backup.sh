@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Stop a running mail client, back up its settings,
 # and restart only the application that this script stopped.
-# Usage: ./mailclient-session-backup.sh <archive.zip> [options]
+# Usage: ./mailclient-session-backup.sh <archive> [options]
 
 _mailclient_error() { printf 'ERROR: %s\n' "$*" >&2; }
 
@@ -275,7 +275,7 @@ mailclient_backup_with_restart() {
     _mailclient_parse_options session "$@" || return "$?"
     set -- "${positionals[@]}"
     if (( $# < 3 || $# > 5 )); then
-        _mailclient_error 'Usage: mailclient_backup_with_restart <client> <user> <archive.zip> [profile] [mode] [options]'
+        _mailclient_error 'Usage: mailclient_backup_with_restart <client> <user> <archive> [profile] [mode] [options]'
         return 2
     fi
     local requested_client="${options[client]:-$1}" user="${options[user]:-$2}" archive="$3"
@@ -297,7 +297,7 @@ mailclient_backup_with_restart() {
     fi
     # Validate encryption before inspecting or stopping the mail client.
     _mailclient_check_profile_option "$profile" || return "$?"
-    _mailclient_aes_tool "$encrypt" "$password_file" >/dev/null || return "$?"
+    _mailclient_aes_tool "$encrypt" "$password_file" "$archive" >/dev/null || return "$?"
     if [[ -n "$password_file" ]]; then
         archive_options+=(--password-file "$password_file")
     elif [[ "$encrypt" == 1 ]]; then
@@ -462,7 +462,7 @@ mailclient_backup_with_restart() {
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
     if (( $# == 0 )) || [[ "$1" == --help ]]; then
-        printf 'Usage: %s <archive.zip> [--profile PATH] [--client auto|betterbird|thunderbird]\n' "$0"
+        printf 'Usage: %s <archive> [--profile PATH] [--client auto|betterbird|thunderbird]\n' "$0"
         printf '       [--user USER] [--mode auto|native|flatpak|snap] [--encrypt | --password-file PATH]\n'
         if (( $# == 0 )); then exit 2; fi
         exit 0
