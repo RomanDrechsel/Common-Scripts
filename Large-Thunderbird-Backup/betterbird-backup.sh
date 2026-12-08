@@ -1,9 +1,131 @@
 #!/usr/bin/env bash
 # Back up and restore Betterbird settings without mail messages.
-# Requires: bash, zip, unzip, realpath, find, mktemp, cp, mv.
+# Requires: bash, zip, unzip, realpath, find, mktemp, cp, mv, and awk for automatic profile selection.
 
 _betterbird_error() {
     printf 'Error: %s\n' "$*" >&2
+}
+
+_betterbird_registered_profiles() {
+    local root="$1" registry="$1/profiles.ini" installs="$1/installs.ini"
+    [[ -f "$registry" ]] || registry=/dev/null
+    [[ -f "$installs" ]] || installs=/dev/null
+
+    # installs.ini is the backup used by Mozilla when profiles.ini predates version 2.
+    awk '
+        { sub(/\r$/, "") }
+        /^\[/ {
+            section = $0
+            sub(/^\[/, "", section)
+            sub(/\].*$/, "", section)
+            if (FILENAME == ARGV[1] && section ~ /^Profile[0-9]+$/ && !(section in seen)) {
+                profiles[++count] = section
+                seen[section] = 1
+            }
+        }
+        FILENAME == ARGV[1] {
+            if (section == "General" && /^Version=/) version = substr($0, 9)
+            if (section ~ /^Install[[:xdigit:]]+$/ && /^Default=./) install[++installed] = substr($0, 9)
+            if (section in seen) {
+                if (/^Path=/) path[section] = substr($0, 6)
+                if (/^IsRelative=/) relative[section] = substr($0, 12)
+                if (/^Default=1$/) legacy[section] = 1
+            }
+        }
+        FILENAME != ARGV[1] && section ~ /^[[:xdigit:]]+$/ && /^Default=./ {
+            saved[++backups] = substr($0, 9)
+        }
+        END {
+            if (installed) {
+                for (i = 1; i <= installed; i++) print "install\t" install[i]
+            } else if (version == "" && backups) {
+                for (i = 1; i <= backups; i++) print "install\t" saved[i]
+            }
+            for (i = 1; i <= count; i++) {
+                p = profiles[i]
+                if ((path[p] ~ /^\// && relative[p] == "0") || (path[p] ~ /^[^\/]/ && relative[p] == "1")) {
+                    print (legacy[p] ? "default" : "profile") "\t" path[p]
+                }
+            }
+        }
+    ' "$registry" "$installs"
+}
+
+_betterbird_profile_in_root() {
+    local root="$1" registered entry kind path profile=''
+    local -a installed=() defaults=() profiles=() candidates=()
+
+    registered="$(_betterbird_registered_profiles "$root")" || return 1
+    while IFS= read -r entry; do
+        kind="${entry%%$'\t'*}"
+        path="${entry#*$'\t'}"
+        [[ "$path" == /* ]] || path="$root/$path"
+        case "$kind" in
+            install) installed+=("$path") ;;
+            default) defaults+=("$path") ;;
+            profile) [[ ! -f "$path/prefs.js" ]] || profiles+=("$path") ;;
+        esac
+    done <<< "$registered"
+
+    if ((${#installed[@]})); then
+        candidates=("${installed[@]}")
+    elif ((${#defaults[@]})); then
+        candidates=("${defaults[@]}")
+    else
+        candidates=("${profiles[@]}")
+    fi
+
+    for path in "${candidates[@]}"; do
+        path="$(realpath -m -- "$path")" || return 1
+        if [[ -n "$profile" && "$profile" != "$path" ]]; then
+            _betterbird_error "Multiple registered profiles in $root. Set BETTERBIRD_PROFILE or pass the profile directory."
+            return 1
+        fi
+        profile="$path"
+    done
+    if [[ -z "$profile" || ! -f "$profile/prefs.js" ]]; then
+        _betterbird_error "No usable registered profile in $root. Set BETTERBIRD_PROFILE or pass the profile directory."
+        return 1
+    fi
+    printf '%s\n' "$profile"
+}
+
+_betterbird_find_profile() {
+    local home_dir="$1" client="${2:-auto}" mode="${3:-auto}" root path profile=''
+    local snap_root="$1/snap/thunderbird/common/.thunderbird"
+    local -a roots=()
+
+    if [[ "$mode" == auto || "$mode" == native ]]; then
+        roots+=("$home_dir/.thunderbird")
+    fi
+    if [[ ( "$mode" == auto || "$mode" == flatpak ) && "$client" != thunderbird ]]; then
+        roots+=("$home_dir/.var/app/eu.betterbird.Betterbird/.thunderbird")
+    fi
+    if [[ ( "$mode" == auto || "$mode" == flatpak ) && "$client" != betterbird ]]; then
+        roots+=("$home_dir/.var/app/org.mozilla.Thunderbird/.thunderbird")
+    fi
+    if [[ ( "$mode" == auto || "$mode" == snap ) && "$client" != betterbird ]]; then
+        roots+=("$snap_root")
+        # The Snap launcher links the existing native registry when its own
+        # profile directory has not been created yet.
+        if [[ "$mode" == snap && ! -d "$snap_root" && -r "$home_dir/.thunderbird/profiles.ini" ]]; then
+            roots+=("$home_dir/.thunderbird")
+        fi
+    fi
+    for root in "${roots[@]}"; do
+        [[ -f "$root/profiles.ini" || -f "$root/installs.ini" ]] || continue
+        path="$(_betterbird_profile_in_root "$root")" || return 1
+        if [[ -n "$profile" && "$profile" != "$path" ]]; then
+            _betterbird_error "Multiple possible profiles for $home_dir. Set BETTERBIRD_PROFILE or pass the profile directory."
+            return 1
+        fi
+        profile="$path"
+    done
+    if [[ -z "$profile" ]]; then
+        _betterbird_error "No profile registry found for $home_dir. Set BETTERBIRD_PROFILE or pass the profile directory."
+        return 1
+    fi
+    printf '%s\n' "$profile"
 }
 
 _betterbird_check_tools() {
@@ -48,16 +170,19 @@ _betterbird_check_closed() {
 }
 
 betterbird_export_settings() {
-    if (( $# != 2 )); then
-        _betterbird_error 'Usage: betterbird_export_settings <archive.zip> <betterbird-profile>'
+    if (( $# < 1 || $# > 2 )); then
+        _betterbird_error 'Usage: betterbird_export_settings <archive.zip> [profile]'
         return 2
     fi
     
-    local archive="$1" profile="$2"
+    local archive="$1" profile="${2:-${BETTERBIRD_PROFILE:-}}"
     local archive_dir temp_archive entry file dir
     local -a entries=()
     
     _betterbird_check_tools || return 1
+    if [[ -z "$profile" ]]; then
+        profile="$(_betterbird_find_profile "$HOME")" || return 1
+    fi
     [[ -d "$profile" ]] || { _betterbird_error "Profile directory not found: $profile"; return 1; }
     profile="$(realpath -e -- "$profile")" || return 1
     archive="$(realpath -m -- "$archive")" || return 1
@@ -72,6 +197,9 @@ betterbird_export_settings() {
         _betterbird_error 'This does not appear to be a Betterbird profile (prefs.js is missing).'
         return 1
     }
+    if [[ -z "${2:-}" ]]; then
+        printf 'Exporting profile: %s\n' "$profile"
+    fi
     mkdir -p -- "$archive_dir" || return 1
     
     # Restrict the permissions of backups containing stored credentials.
@@ -235,7 +363,7 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
         export) shift; betterbird_export_settings "$@" ;;
         import) shift; betterbird_import_settings "$@" ;;
         *)
-            printf 'Usage:\n  %s export <archive.zip> <profile>\n  %s import <archive.zip> <new-empty-profile>\n' "$0" "$0" >&2
+            printf 'Usage:\n  %s export <archive.zip> [profile]\n  %s import <archive.zip> <new-empty-profile>\n' "$0" "$0" >&2
         exit 2 ;;
     esac
 fi

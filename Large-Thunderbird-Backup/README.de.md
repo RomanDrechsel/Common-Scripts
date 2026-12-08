@@ -8,6 +8,7 @@ Geeignet für native und Flatpak-Installationen, manuelle Sicherungen und die In
 
 ## Funktionen
 
+- Das Profil automatisch auswählen oder einen Profilpfad vorgeben.
 - Ausgewählte Profileinstellungen in ein ZIP-Archiv exportieren.
 - Einstellungen in einem neuen oder leeren Profilverzeichnis wiederherstellen.
 - Betterbird und Thunderbird einschließlich Flatpak-Installationen unterstützen.
@@ -28,28 +29,30 @@ Die Sitzungsverwaltung ist optional, wenn du den Mailclient vor dem Export oder 
 
 ## Unterstützte Installationen
 
-| Mailclient  | Nativ                       | Flatpak                     |
-| ----------- | --------------------------- | --------------------------- |
-| Betterbird  | Unterstützung implementiert | Unterstützung implementiert |
-| Thunderbird | Unterstützung implementiert | Unterstützung implementiert |
+| Mailclient  | Nativ | Flatpak | Snap |
+| ----------- | ----- | ------- | ---- |
+| Betterbird  | Ja    | Ja      | —    |
+| Thunderbird | Ja    | Ja      | Ja   |
 
-Die Sitzungsverwaltung erkennt die Flatpak-Anwendungs-IDs `eu.betterbird.Betterbird` und `org.mozilla.Thunderbird`. Der Export arbeitet mit dem angegebenen Profilverzeichnis und ist nicht an eine bestimmte Installationsart gebunden.
+Die Sitzungsverwaltung erkennt die Flatpak-Anwendungs-IDs `eu.betterbird.Betterbird` und `org.mozilla.Thunderbird`. Der Export kann ein registriertes Profil aus den Profilverzeichnissen nativer Installationen, von Flatpak oder vom Thunderbird-Snap auswählen oder einen angegebenen Profilpfad verwenden.
 
 Diese Kombinationen sind in den Skripten implementiert. Das bedeutet nicht, dass jede Programmversion oder Installation getestet wurde.
 
 ## Voraussetzungen
 
 - Linux mit Zugriff auf `/proc`
-- Bash ab Version 4 (keine POSIX-`sh`)
+- Bash ab Version 4. Binde die Skripte in Bash ein. In Zsh kannst du das Beispiel mit `bash -c` unten verwenden.
 - `zip`, `unzip`, `find`, `pgrep` und die üblichen GNU Coreutils (einschließlich `realpath`, `mktemp`, `stat`, `readlink`, `chmod` und `mv`)
-- `id` sowie bei Ausführung als root für einen anderen Benutzer `runuser`
+- `awk` für die automatische Auswahl aus der Profilregistrierung
+- `id`, `getent` und bei Ausführung als root für einen anderen Benutzer `runuser`
 - `flatpak` für die Sitzungsverwaltung von Flatpak-Anwendungen
+- `snap` für den Neustart von Thunderbird als Snap
 - Eine erreichbare grafische Benutzersitzung für den automatischen Neustart
 
 Unter Arch Linux / Manjaro:
 
 ```bash
-sudo pacman -S --needed bash zip unzip findutils procps-ng coreutils util-linux
+sudo pacman -S --needed bash gawk zip unzip findutils procps-ng coreutils glibc util-linux
 ```
 
 Für Flatpak-Installationen muss zusätzlich `flatpak` installiert sein.
@@ -64,7 +67,17 @@ chmod +x betterbird-backup.sh
 
 Eine zusätzliche Installation oder Konfigurationsdatei ist nicht erforderlich.
 
-## Profilverzeichnis ermitteln
+## Profilauswahl
+
+Ein Profilpfad als Argument hat Vorrang vor der optionalen Umgebungsvariable `BETTERBIRD_PROFILE`. Sind beide leer, wählen die Skripte das Profil automatisch aus.
+
+- Läuft genau ein passender Mailclient, ermittelt die Sitzungsverwaltung dessen geöffnetes Profil anhand der Profilsperre, bevor sie versucht, den Client zu beenden.
+- Ist der Mailclient geschlossen, lesen die Skripte die Standardprofile pro Installation aus `profiles.ini` oder der Sicherungsdatei `installs.ini` älterer Profilregistrierungen. Fehlt eine Zuordnung pro Installation, verwenden sie das mit `Default=1` markierte Profil oder das einzige registrierte Profil mit `prefs.js`.
+- Ist die Auswahl mehrdeutig oder lässt sich kein Profil ermitteln, bricht das Skript ab. Gib dann das Profilverzeichnis als Argument an oder setze `BETTERBIRD_PROFILE`.
+
+Für die Auswahl anhand der Profilregistrierung sucht das Skript bei nativen Installationen unter `~/.thunderbird` und bei Flatpak oder Snap unter den unten genannten anwendungsspezifischen Pfaden. Liegt die Registrierung woanders, etwa unter `~/.config/thunderbird` ohne Symlink unter `~/.thunderbird`, gib bei geschlossenem Client den Profilordner explizit an.
+
+### Profilverzeichnis ermitteln
 
 Öffne in Betterbird oder Thunderbird **Hilfe → Informationen zur Fehlerbehebung** und suche nach **Profilordner** (die Bezeichnung kann je nach Version und Sprache variieren). Verwende das tatsächliche Profilverzeichnis, das die Datei `prefs.js` enthält, nicht dessen übergeordnetes Verzeichnis.
 
@@ -75,8 +88,9 @@ Typische Speicherorte unter Linux:
 | Betterbird / Thunderbird (nativ) | `~/.thunderbird/<profile>`                                   |
 | Betterbird (Flatpak)             | `~/.var/app/eu.betterbird.Betterbird/.thunderbird/<profile>` |
 | Thunderbird (Flatpak)            | `~/.var/app/org.mozilla.Thunderbird/.thunderbird/<profile>`  |
+| Thunderbird (Snap)               | `~/snap/thunderbird/common/.thunderbird/<profile>`           |
 
-Die Speicherorte können abweichen. Überprüfe stets den tatsächlichen Profilpfad. Native Installationen von Betterbird und Thunderbird können dasselbe übergeordnete Profilverzeichnis verwenden. Der Pfad allein lässt daher nicht unbedingt auf den Mailclient schließen.
+Die Speicherorte können abweichen. Überprüfe stets den tatsächlichen Profilpfad. Native Installationen von Betterbird und Thunderbird können dasselbe übergeordnete Profilverzeichnis verwenden. Der Pfad allein lässt daher nicht unbedingt auf den Mailclient schließen. Auch der Thunderbird-Snap kann ein vorhandenes Profil unter `~/.thunderbird` mitverwenden. [Thunderbird-Hilfe](https://support.mozilla.org/de/kb/thunderbird-unter-linux-installieren)
 
 ## Verwendung
 
@@ -87,15 +101,16 @@ Alle Pfade in den folgenden Beispielen sind Platzhalter. Ersetze sie durch deine
 Schließe zunächst den Mailclient und führe anschließend Folgendes aus:
 
 ```bash
-./betterbird-backup.sh export \
-    "$HOME/backups/mail-settings.zip" \
-    "$HOME/.thunderbird/xxxxxxxx.default-release"
+BETTERBIRD_PROFILE= ./betterbird-backup.sh export "$HOME/backups/mail-settings.zip"
+
+BETTERBIRD_PROFILE="$HOME/.thunderbird/xxxxxxxx.default-release" \
+    ./betterbird-backup.sh export "$HOME/backups/mail-settings.zip"
 ```
 
 Syntax:
 
 ```text
-betterbird-backup.sh export <archive.zip> <profile>
+betterbird-backup.sh export <archive.zip> [profile]
 ```
 
 Das Archiv muss außerhalb des Profilverzeichnisses liegen. Fehlende übergeordnete Verzeichnisse des Archivs werden automatisch erstellt. Ein vorhandenes Archiv wird erst nach erfolgreicher Überprüfung des neuen Archivs ersetzt.
@@ -110,18 +125,14 @@ Binde beide Skripte in einer Bash-Shell oder einem aufrufenden Skript ein:
 source "/path/to/betterbird-backup.sh"
 source "/path/to/mailclient-session-backup.sh"
 
-mailclient_backup_with_restart \
-    auto \
-    "$USER" \
-    "$HOME/backups/mail-settings.zip" \
-    "$HOME/.thunderbird/xxxxxxxx.default-release" \
-    auto
+BETTERBIRD_PROFILE= mailclient_backup_with_restart auto "$USER" \
+    "$HOME/backups/mail-settings.zip"
 ```
 
 Syntax:
 
 ```text
-mailclient_backup_with_restart <client> <user> <archive> <profile> [mode]
+mailclient_backup_with_restart <client> <user> <archive> [profile] [mode]
 ```
 
 | Argument  | Beschreibung                                        |
@@ -129,23 +140,37 @@ mailclient_backup_with_restart <client> <user> <archive> <profile> [mode]
 | `client`  | `auto`, `betterbird` oder `thunderbird`             |
 | `user`    | Linux-Benutzerkonto, unter dem der Mailclient läuft |
 | `archive` | Ziel-ZIP-Archiv                                     |
-| `profile` | Profilverzeichnis mit `prefs.js`                    |
-| `mode`    | `auto`, `flatpak` oder `native` (Standard: `auto`)  |
+| `profile` | Optionales Profilverzeichnis mit `prefs.js`        |
+| `mode`    | `auto`, `flatpak`, `native` oder `snap` (Standard `auto`) |
 
-Bei einem nicht verwendeten nativen Profil muss `betterbird` oder `thunderbird` ausdrücklich angegeben werden, da der Mailclient nicht allein anhand des Pfades ermittelt werden kann.
+Unter Zsh kannst du im Verzeichnis mit beiden Skripten diesen Aufruf verwenden:
+
+```bash
+BETTERBIRD_PROFILE= bash -c '
+    source ./betterbird-backup.sh &&
+    source ./mailclient-session-backup.sh &&
+    mailclient_backup_with_restart auto "$USER" "$HOME/backups/mail-settings.zip"
+'
+```
+
+Übergib als viertes Argument einen leeren String, wenn du den Modus angeben und das Profil automatisch auswählen lassen willst. Ist `BETTERBIRD_PROFILE` gesetzt, hat die Variable bei leerem vierten Argument Vorrang vor der automatischen Auswahl.
 
 Beispiele (nach Einbinden beider Skripte):
 
 ```bash
-# Native Betterbird
+# Native Betterbird installation
 mailclient_backup_with_restart betterbird "$USER" \
     "$HOME/backups/betterbird.zip" \
-    "$HOME/.thunderbird/xxxxxxxx.default-release" native
+    "" native
 
 # Flatpak Thunderbird
 mailclient_backup_with_restart thunderbird "$USER" \
     "$HOME/backups/thunderbird.zip" \
     "$HOME/.var/app/org.mozilla.Thunderbird/.thunderbird/xxxxxxxx.default-release" flatpak
+
+# Snap Thunderbird
+BETTERBIRD_PROFILE= mailclient_backup_with_restart thunderbird "$USER" \
+    "$HOME/backups/thunderbird.zip" "" snap
 ```
 
 Die Sitzungsverwaltung versucht:
@@ -156,7 +181,7 @@ Die Sitzungsverwaltung versucht:
 4. Die Einstellungen zu exportieren und das Archiv zu überprüfen.
 5. Den Mailclient erneut zu starten, sofern die Sitzungsverwaltung ihn zuvor beendet hat – auch wenn der Export fehlgeschlagen ist.
 
-Wenn kein passender Mailclient läuft, wird die Sicherung durchgeführt, ohne ihn anschließend zu starten. Werden mehrere mögliche Instanzen erkannt, kann das Skript abbrechen, statt willkürlich eine auszuwählen.
+Bei einer Snap-Installation startet die Sitzungsverwaltung Thunderbird mit `snap run thunderbird` neu. Wenn kein passender Mailclient läuft, sichert sie die Einstellungen, ohne ihn anschließend zu starten. Werden mehrere mögliche Instanzen erkannt, kann das Skript abbrechen, statt willkürlich eine auszuwählen.
 
 > [!WARNING]
 > Speichere Entwürfe und beende laufende E-Mail-Vorgänge vor einer automatisierten Sicherung. Die Sitzungsverwaltung verwendet `SIGTERM` anstelle der normalen Beenden-Funktion der Anwendung. Falls ein Flatpak-Mailclient nicht beendet wird, kann ersatzweise `flatpak kill` verwendet werden, wodurch ungespeicherte Änderungen verloren gehen können.
@@ -221,11 +246,15 @@ Das Exportskript verwendet eine ausgewählte Liste von Profildateien und -verzei
 > [!IMPORTANT]
 > Dies ist eine **Sicherung der Einstellungen**, keine vollständige E-Mail- oder Profilsicherung. Sichere lokale Ordner, POP3-Nachrichten und andere unersetzliche Daten separat. Der POP3-Downloadstatus wird gesichert, obwohl heruntergeladene Nachrichten nicht enthalten sind. Das Wiederherstellen dieses Status stellt diese Nachrichten nicht wieder her. Ausgewählte Datenbanken und Erweiterungsspeicher können dennoch nachrichtenbezogene oder andere sensible Daten enthalten.
 
+### Vollständiges Thunderbird-Profil sichern
+
+Über **Extras → Exportieren** exportiert Thunderbird seinen Profilordner als ZIP einschließlich der lokal gespeicherten Nachrichten. Die Skripte in diesem Verzeichnis automatisieren ein Backup der Einstellungen. Laut Thunderbird-Hilfe ist der eingebaute ZIP-Export auf 2 GB begrenzt. Bei einem größeren Profilordner beende Thunderbird und kopiere den gesamten Profilordner an den Sicherungsort. Nachrichten, die außerhalb des Profilordners gespeichert sind, musst du separat sichern. [Thunderbird-Hilfe](https://support.mozilla.org/de/kb/thunderbird-export)
+
 ## Sicherheit und Einschränkungen
 
 - Archive enthalten möglicherweise sensible Zugangsdaten, Schlüssel und persönliche Daten. Sie werden durch die Skripte nicht verschlüsselt. Bewahre sie sicher auf und verwende zur Wiederherstellung ausschließlich vertrauenswürdige Archive.
 - Die Prozesserkennung basiert auf Linux-Prozessinformationen, Kommandozeilenargumenten und Flatpak-Instanzinformationen. Ungewöhnliche Programmstarter, individuelle Profilpfade oder mehrere Instanzen können Probleme bei der Erkennung oder beim Neustart verursachen.
-- Die Sitzungsverwaltung garantiert keine eindeutige Profilzuordnung, wenn der laufende Mailclient ohne ausdrückliches `-profile`-Argument gestartet wurde. Vermeide während automatisierter Sicherungen gleichzeitig laufende Mailclients oder Profile.
+- Die automatische Auswahl bei laufendem Mailclient benötigt Zugriff auf dessen geöffnete Profilsperre unter `/proc`. Bei eingeschränktem Prozesszugriff oder speziellen Dateisystemen kann ein expliziter Profilpfad nötig sein.
 - Der automatische Neustart erfordert eine erreichbare Benutzersitzung und einen D-Bus-Socket. Die Ausführung über cron, systemd oder als root kann eine zusätzliche Sitzungskonfiguration erfordern. Bei als root erstellten Archiven muss möglicherweise auch der Dateieigentümer angepasst werden.
 - Beim Neustart werden ausgewählte Umgebungsvariablen der grafischen Sitzung und ein erkanntes explizites Profilargument wiederverwendet, jedoch nicht zwingend sämtliche ursprünglichen Kommandozeilenargumente.
 - Sicherungen sind für kompatible Programmversionen vorgesehen. Eine Wiederherstellung über Versions- oder Mailclient-Grenzen hinweg ist nicht garantiert. Absolute Pfade und nicht unterstützte Einstellungen können manuelle Anpassungen erfordern.
