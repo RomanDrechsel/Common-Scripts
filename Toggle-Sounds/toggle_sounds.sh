@@ -13,7 +13,7 @@ preferred_players=(
     org.gnome.music quodlibet deadbeef qmmp cantata
     vlc mpv haruna smplayer totem
 )
-ignored_players=(kdeconnect playerctld)
+ignored_players=(kdeconnect playerctld io.github.efogdev.mpris-timer)
 
 die()
 {
@@ -113,6 +113,19 @@ then
     toggle_output
 fi
 
+# Some services publish playback status without implementing Pause.
+can_pause()
+{
+    local capability
+    if command -v busctl >/dev/null
+    then
+        capability=$(busctl --user --timeout=1s get-property "org.mpris.MediaPlayer2.$1" /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player CanPause 2>/dev/null) || return 0
+        [[ $capability != "b false" ]]
+        return
+    fi
+    return 0
+}
+
 playing=()
 paused=()
 while IFS= read -r player
@@ -122,7 +135,12 @@ do
         continue
     fi
     case "$(playerctl -p "$player" status 2>/dev/null)" in
-        Playing) playing+=("$player") ;;
+        Playing)
+            if can_pause "$player"
+            then
+                playing+=("$player")
+            fi
+            ;;
         Paused)  paused+=("$player") ;;
     esac
 done < <(playerctl -l 2>/dev/null)
@@ -159,14 +177,16 @@ then
     result=0
     for player in "${playing[@]}"
     do
-        if playerctl -p "$player" pause
+        if message=$(playerctl -p "$player" pause 2>&1)
         then
             if [[ $action == mute ]]
             then
                 printf '%s\n' "$player" >> "$state_file" || die "Cannot save player."
             fi
             printf 'Paused %s\n' "$player"
-        else
+        elif [[ $message != *org.freedesktop.DBus.Error.UnknownMethod* ]]
+        then
+            printf 'Cannot pause %s: %s\n' "$player" "$message" >&2
             result=1
         fi
     done

@@ -46,7 +46,7 @@ The script discovers players through MPRIS. Examples include Firefox, Chromium, 
 
 - Start playback and run `playerctl -l`. If a browser is missing, check its media key settings, the website and any desktop integration extension. A browser may expose only one session for several tabs or share an identifier with another Chromium-based browser.
 - Edit `preferred_players` in the installed script to change resume priority without arguments. The first entries are Plasma Browser Integration, Firefox and Strawberry. Use lowercase prefixes from `--list`. Unlisted players come last.
-- `ignored_players` excludes KDE Connect and the playerctld proxy from playback commands. Muting still affects every sound routed through the default output.
+- `ignored_players` excludes KDE Connect, the playerctld proxy and mpris-timer from playback commands. Muting still affects every sound routed through the default output.
 
 ## State and limits
 

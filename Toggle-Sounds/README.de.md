@@ -46,7 +46,7 @@ Das Skript erkennt Player über MPRIS. Dazu gehören beispielsweise Firefox, Chr
 
 - Starte die Wiedergabe und führe `playerctl -l` aus. Fehlt dein Browser, prüfe seine Einstellungen für Medientasten, die Webseite und gegebenenfalls die Erweiterung zur Desktop-Integration. Ein Browser kann mehrere Tabs zu einer Sitzung zusammenfassen. Mehrere Chromium-basierte Browser können dieselbe Kennung verwenden.
 - Über `preferred_players` im installierten Skript änderst du die Reihenfolge beim Fortsetzen ohne Argument. Vorrang haben Plasma Browser Integration, Firefox und Strawberry. Verwende die Namensanfänge aus `--list` in Kleinbuchstaben. Nicht aufgeführte Player kommen zuletzt.
-- `ignored_players` nimmt KDE Connect und den Vermittlungsdienst playerctld von der Wiedergabesteuerung aus. Die Stummschaltung betrifft weiterhin alle Töne auf der Standardausgabe.
+- `ignored_players` nimmt KDE Connect, den Vermittlungsdienst playerctld und mpris-timer von der Wiedergabesteuerung aus. Die Stummschaltung betrifft weiterhin alle Töne auf der Standardausgabe.
 
 ## Gespeicherter Zustand und Grenzen
 
