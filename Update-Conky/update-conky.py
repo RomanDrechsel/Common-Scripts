@@ -19,93 +19,110 @@ import time
 import tomllib
 
 DEFAULTS = """\
-# Copy to update-conky.toml next to update-conky.py.
-# Set a desktop account explicitly for unattended root jobs.
-target_user = "" # Empty = invoking user. For root cron set e.g. "roman".
+# Optional configuration for update-conky.py (Python 3.11+).
+# Run with --init-config or copy this file to update-conky.toml.
+# Missing settings inherit the updater defaults.
+
+# Desktop account for notifications and restarts.
+# Leave empty for interactive use. For root cron, enter your desktop login.
+target_user = ""
+
+# Separate system account for cloning and building. Created if needed.
 build_user = "conky-builder"
+
+# Temporary workspace. Choose a disk-backed path if /tmp has limited space.
 build_root = "/tmp"
+
+# Installation prefix for Conky itself. The updater can live anywhere.
 install_prefix = "/usr/local"
-jobs = 0 # 0 = available CPUs
+
+# 0 uses all available CPUs. Reduce this on systems with limited memory.
+jobs = 0
+ccache = true  # Use the compiler cache when available.
+
+# Desktop integration
 notifications = true
-language = "de" # de or en
-restart = true
-ccache = true # Use when installed
+language = "en"  # Notification language: "en" or "de".
+restart = true   # Only restart existing instances from this prefix.
 
 [cmake]
-# Stable release version without the development suffix
+# The updater requires a stable version string for verification.
 RELEASE = true
-# Graphical backends and windows
-BUILD_X11 = true
-BUILD_WAYLAND = true
-OWN_WINDOW = true
-BUILD_XFT = true
-BUILD_XINERAMA = true
-BUILD_XDBE = true
-BUILD_XDAMAGE = true
-BUILD_XFIXES = true
-BUILD_XSHAPE = true
-BUILD_MOUSE_EVENTS = true
+
+# Conky chooses all feature defaults for the selected release and platform.
+# Uncomment only the overrides you need. The examples below are optional,
+# not a list of upstream defaults. Some features require extra libraries.
+# See cmake/ConkyBuildOptions.cmake in the selected Conky source tree.
+
+# Display and windowing
+# BUILD_X11 = true
+# BUILD_WAYLAND = true
+# OWN_WINDOW = true
+# BUILD_XFT = true
+# BUILD_XINERAMA = true
+# BUILD_XDBE = true
+# BUILD_XDAMAGE = true
+# BUILD_XFIXES = true
+# BUILD_XSHAPE = true
+# BUILD_MOUSE_EVENTS = true
+# BUILD_NCURSES = true
 
 # Graphics and Lua
-BUILD_IMLIB2 = true
-BUILD_LUA_CAIRO = true
-# Required for conky_surface() with the X11 / XWayland backend.
-BUILD_LUA_CAIRO_XLIB = true
-BUILD_LUA_IMLIB2 = true
-BUILD_LUA_RSVG = true
-BUILD_LUA_TEXT = true
-BUILD_COLOUR_NAME_MAP = true
-BUILD_MATH = false
+# BUILD_IMLIB2 = true
+# BUILD_LUA_CAIRO = true
+# BUILD_LUA_CAIRO_XLIB = true  # Requires X11 and Lua Cairo.
+# BUILD_LUA_IMLIB2 = true
+# BUILD_LUA_RSVG = true
+# BUILD_LUA_TEXT = true
+# BUILD_COLOUR_NAME_MAP = true
+# BUILD_MATH = true
 
-# Hardware monitoring
-BUILD_NVIDIA = false
-BUILD_NVIDIA_NVML = true
-BUILD_IOSTATS = true
-BUILD_IBM = false
-BUILD_HDDTEMP = false
-BUILD_INTEL_BACKLIGHT = false
-BUILD_APCUPSD = false
+# Hardware and storage. Choose at most one NVIDIA backend.
+# BUILD_NVIDIA_NVML = true
+# BUILD_NVIDIA = true
+# BUILD_IOSTATS = true
+# BUILD_IBM = true
+# BUILD_HDDTEMP = true
+# BUILD_INTEL_BACKLIGHT = true
+# BUILD_APCUPSD = true
 
 # Network
-BUILD_IPV6 = true
-BUILD_PORT_MONITORS = false
-BUILD_CURL = false
-BUILD_WLAN = false
-BUILD_HTTP = false
-BUILD_RSS = false
+# BUILD_IPV6 = true
+# BUILD_PORT_MONITORS = true
+# BUILD_WLAN = true
+# BUILD_CURL = true
+# BUILD_RSS = true  # Requires BUILD_CURL.
+# BUILD_HTTP = true
 
-# Audio
-BUILD_PULSEAUDIO = false
-BUILD_OPENSOUNDSYS = false
-
-# Music players
-BUILD_AUDACIOUS = false
-BUILD_CMUS = false
-BUILD_MOC = false
-BUILD_MPD = false
-BUILD_XMMS2 = false
+# Audio and media players
+# BUILD_PULSEAUDIO = true
+# BUILD_OPENSOUNDSYS = true
+# BUILD_AUDACIOUS = true
+# BUILD_CMUS = true
+# BUILD_MOC = true
+# BUILD_MPD = true
+# BUILD_XMMS2 = true
 
 # Additional data sources
-BUILD_MYSQL = false
-BUILD_ICAL = false
-BUILD_IRC = false
-BUILD_JOURNAL = false
+# BUILD_MYSQL = true
+# BUILD_ICAL = true
+# BUILD_IRC = true
+# BUILD_JOURNAL = true
 
 # General features
-BUILD_I18N = false
-BUILD_BUILTIN_CONFIG = true
-ENABLE_RUNTIME_TWEAKS = true
-BUILD_OLD_CONFIG = false
-BUILD_NCURSES = false
-BUILD_ICONV = false
+# BUILD_I18N = true
+# BUILD_BUILTIN_CONFIG = true
+# ENABLE_RUNTIME_TWEAKS = true
+# BUILD_OLD_CONFIG = true
+# BUILD_ICONV = true
 
 # Development and documentation
-BUILD_EXTRAS = false
-BUILD_DOCS = false
-BUILD_TESTING = false
-CHECK_CODE_QUALITY = false
-MAINTAINER_MODE = false
-CODE_COVERAGE = false
+# BUILD_EXTRAS = true
+# BUILD_DOCS = true
+# BUILD_TESTING = false
+# CHECK_CODE_QUALITY = false
+# MAINTAINER_MODE = false
+# CODE_COVERAGE = false
 """
 
 HERE = Path(__file__).resolve().parent
@@ -166,7 +183,7 @@ def settings(args):
             else:
                 config[key] = value
     for key, value in config["cmake"].items():
-        if not re.fullmatch(r"[A-Z][A-Z0-9_]*", key) or type(value) is not bool:
+        if not re.fullmatch(r"[A-Z][A-Z0-9_]*", key) or not isinstance(value, bool):
             raise ValueError(f"Invalid CMake switch: {key}")
     if not config["cmake"].get("RELEASE"):
         raise ValueError("Stable releases require RELEASE = true")
@@ -224,8 +241,8 @@ def notify(config, de, en):
         env.update(XDG_RUNTIME_DIR=str(runtime), DBUS_SESSION_BUS_ADDRESS=f"unix:path={runtime}/bus", LC_ALL="C.UTF-8")
         icon = Path(config["install_prefix"]) / ICON
         message = de if config["language"] == "de" else en
-        sp.run(["notify-send", "-a", "Conky Updater", "-i", str(icon) if icon.is_file() else "system-software-update", "Conky", message], timeout=10, **options)
-    except (OSError, ValueError, sp.TimeoutExpired) as error:
+        sp.run(["notify-send", "-a", "Conky Updater", "-i", str(icon) if icon.is_file() else "system-software-update", "Conky", message], timeout=10, check=True, **options)
+    except (OSError, ValueError, sp.SubprocessError) as error:
         log(f"Notification skipped: {error}")
 
 
@@ -270,26 +287,42 @@ def reason(current, target, changed, force, pinned):
     return None
 
 
-def dependencies(config):
-    required = "git curl cmake ninja tar ldconfig useradd pkg-config".split()
+def select_generator() -> str | None:
+    """Prefer Ninja when both build tools are available."""
+    if shutil.which("ninja"):
+        return "Ninja"
+
+    if shutil.which("make"):
+        return "Unix Makefiles"
+
+    return None
+
+
+def dependencies():
+    required = "git curl cmake tar ldconfig useradd pkg-config".split()
     missing = [name for name in required if not shutil.which(name)]
+    generator = select_generator()
+    if not generator:
+        missing.append("ninja or make")
+
     for names in (("cc", "gcc", "clang"), ("c++", "g++", "clang++")):
         if not any(map(shutil.which, names)):
             missing.append("/".join(names))
     if missing:
         raise ValueError("Missing: " + ", ".join(missing))
+    log(f"CMake generator: {generator}")
     log("Build tools available. CMake checks release-specific libraries during configuration.")
     for tool in ("ccache", "notify-send"):
         log(f"{tool}: {shutil.which(tool) or 'optional, missing'}")
 
 
-def build(config, tag, work, verbose):
+def build(config, tag, work, verbose, generator):
     name = config["build_user"]
     try:
         pwd.getpwnam(name)
-    except KeyError:
+    except KeyError as exc:
         if not re.fullmatch("[a-z_][a-z0-9_-]*", name):
-            raise ValueError("Invalid build account")
+            raise ValueError("Invalid build account") from exc
         sp.run(["useradd", "--system", "--create-home", "--shell", shutil.which("nologin") or "/usr/bin/nologin", name], check=True)
     options = identity(name)
     os.chown(work, options["user"], options["group"])
@@ -302,7 +335,8 @@ def build(config, tag, work, verbose):
             sp.run(command, check=True, **options)
             return
         with tempfile.TemporaryFile() as output:
-            result = sp.run(command, stdout=output, stderr=sp.STDOUT, **options)
+            # Print the build output before propagating a failed command.
+            result = sp.run(command, stdout=output, stderr=sp.STDOUT, check=False, **options)
             if result.returncode:
                 output.seek(max(0, output.tell() - 65536))
                 log("\n".join(output.read().decode(errors="replace").splitlines()[-80:]))
@@ -313,12 +347,13 @@ def build(config, tag, work, verbose):
     flags = [f"-D{key}={'ON' if value else 'OFF'}" for key, value in config["cmake"].items()]
     if config["ccache"] and shutil.which("ccache"):
         flags.extend(["-DCMAKE_C_COMPILER_LAUNCHER=ccache", "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"])
-    log("Configuring...")
-    run("cmake", "-S", source, "-B", out, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", f"-DCMAKE_INSTALL_PREFIX={prefix}", *flags)
+    log(f"Configuring with {generator}...")
+    run("cmake", "-S", source, "-B", out, "-G", generator, "-DCMAKE_BUILD_TYPE=Release", f"-DCMAKE_INSTALL_PREFIX={prefix}", *flags)
     log("Compiling...")
     run("cmake", "--build", out, "--parallel", str(config["jobs"]))
     run("env", f"DESTDIR={stage}", "cmake", "--install", out)
-    sp.run(["install", "-Dm644", source / "data/logo/conky-logomark-violet.svg", tree / ICON], stderr=sp.DEVNULL, **options)
+    # The notification icon is optional.
+    sp.run(["install", "-Dm644", source / "data/logo/conky-logomark-violet.svg", tree / ICON], stderr=sp.DEVNULL, check=False, **options)
     # Read the staging tree as the builder, never as root.
     with tempfile.TemporaryFile() as stream:
         sp.run(["tar", "-C", tree, "-cf", "-", "."], stdout=stream, check=True, **options)
@@ -499,7 +534,7 @@ def restart(config):
             os.setgid(user.pw_gid)
             os.setuid(user.pw_uid)
             status = restart_instances(str(binary))
-        except Exception as error:
+        except (OSError, ValueError, RuntimeError, sp.SubprocessError) as error:
             print(f"Restart failed: {error}", file=sys.stderr, flush=True)
         finally:
             os._exit(status)
@@ -545,9 +580,13 @@ def update(args, config):
         log(f"Install: {prefix}, jobs: {config['jobs']}, restart: {config['restart']}, build user: {config['build_user']}")
     if not action or args.check or args.dry_run:
         return
-    for tool in ("git", "cmake", "ninja", "tar", "ldconfig"):
+    for tool in ("git", "cmake", "tar", "ldconfig"):
         if not shutil.which(tool):
             raise ValueError(f"Missing tool: {tool}")
+    generator = select_generator()
+    if not generator:
+        raise ValueError("Missing: ninja or make")
+
     started = time.monotonic()
     notify(config, f"Conky {target} wird kompiliert.", f"Building Conky {target}.")
     try:
@@ -556,7 +595,7 @@ def update(args, config):
         if root.stat().st_uid or (root.stat().st_mode & 0o022 and not root.stat().st_mode & 0o1000):
             raise ValueError("Use a root-owned build directory with restricted writes or sticky bit")
         with tempfile.TemporaryDirectory(dir=root, prefix="conky-build.") as work:
-            files = build(config, tag, Path(work), args.verbose)
+            files = build(config, tag, Path(work), args.verbose, generator)
             deploy(prefix, files, previous.get("files", []), signature, target, user)
     except BaseException:
         notify(config, "Installation fehlgeschlagen. Terminalausgabe prüfen.", "Installation failed. Check terminal output.")
@@ -583,7 +622,7 @@ def main():
         log(json.dumps(config, indent=2))
         return
     if args.check_dependencies:
-        dependencies(config)
+        dependencies()
         return
     if args.check or args.dry_run:
         update(args, config)

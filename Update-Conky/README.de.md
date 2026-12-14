@@ -36,39 +36,39 @@ python3 update-conky.py --show-config
 
 `--init-config` legt `update-conky.toml` neben der tatsächlichen Python-Datei an, auch beim Aufruf über einen symbolischen Link. Eine vorhandene Datei bleibt unverändert. Alternativ kannst du die [Vorlage](update-conky.example.toml) kopieren. Die persönliche TOML-Datei wird von Git ignoriert. Fehlende Einträge erben die eingebauten Standardwerte. Relative Pfade bei `--config` beziehen sich auf das aktuelle Arbeitsverzeichnis.
 
-| Einstellung | Vorgabe | Bedeutung |
-| --- | --- | --- |
-| `target_user` | `""` | Automatisch der aufrufende Benutzer. Für Root-Cron den Desktop-Benutzer angeben. |
-| `build_user` | `"conky-builder"` | Separates Systemkonto für Git und Build. Wird bei Bedarf angelegt. |
-| `build_root` | `"/tmp"` | Temporärer Arbeitsbereich. Bei tmpfs auf freien RAM achten. |
-| `install_prefix` | `"/usr/local"` | Ziel für die manuelle Installation außerhalb der Paketverwaltung. |
-| `jobs` | `0` | Alle verfügbaren CPUs. Ein kleinerer positiver Wert begrenzt die Parallelität. |
-| `language` | `"de"` | Desktop-Meldungen auf Deutsch oder mit `"en"` auf Englisch. |
-| `notifications` | `true` | Meldungen über den D-Bus der Benutzersitzung. |
-| `restart` | `true` | Bereits laufende Instanzen nach dem Update neu starten. |
-| `ccache` | `true` | Compiler-Cache verwenden, sofern installiert. |
+| Einstellung      | Vorgabe           | Bedeutung                                                                        |
+| ---------------- | ----------------- | -------------------------------------------------------------------------------- |
+| `target_user`    | `""`              | Automatisch der aufrufende Benutzer. Für Root-Cron den Desktop-Benutzer angeben. |
+| `build_user`     | `"conky-builder"` | Separates Systemkonto für Git und Build. Wird bei Bedarf angelegt.               |
+| `build_root`     | `"/tmp"`          | Temporärer Arbeitsbereich. Bei tmpfs auf freien RAM achten.                      |
+| `install_prefix` | `"/usr/local"`    | Ziel für die manuelle Installation außerhalb der Paketverwaltung.                |
+| `jobs`           | `0`               | Alle verfügbaren CPUs. Ein kleinerer positiver Wert begrenzt die Parallelität.   |
+| `language`       | `"de"`            | Desktop-Meldungen auf Deutsch oder mit `"en"` auf Englisch.                      |
+| `notifications`  | `true`            | Meldungen über den D-Bus der Benutzersitzung.                                    |
+| `restart`        | `true`            | Bereits laufende Instanzen nach dem Update neu starten.                          |
+| `ccache`         | `true`            | Compiler-Cache verwenden, sofern installiert.                                    |
 
 Unter `[cmake]` stehen alle Schalter als TOML-Wahrheitswerte. X11, Wayland, Lua/Cairo, Imlib2, RSVG und NVIDIA NVML sind aktiviert. Ohne NVML setze `BUILD_NVIDIA_NVML = false`. Lass `RELEASE = true` gesetzt. Änderungen der CMake-Schalter lösen einen Neubau aus. Bei einer vorhandenen Installation ohne gespeicherte Einstellungen passiert das einmalig auch bei gleicher Version. Eine lokal neuere Version bleibt standardmäßig erhalten. Die stabile Version ersetzt eine gleich nummerierte Vorabversion wie `1.26.3-pre`.
 
 ## Optionen
 
-| Aufruf oder Option | Wirkung |
-| --- | --- |
-| Ohne Argumente | Prüfen und bei Bedarf installieren. Fordert bei Bedarf über sudo Root-Rechte an. |
-| `--check` | Ohne Root prüfen und bei Bedarf benachrichtigen. |
-| `--dry-run` | Ohne Root den Plan anzeigen, ohne Benachrichtigung oder Installation. |
-| `--init-config` | Neue Konfigurationsdatei anlegen. |
-| `--show-config` | Effektive Konfiguration als JSON anzeigen. |
-| `--check-dependencies` | Grundwerkzeuge und optionale Programme prüfen. |
-| `--config DATEI` | Andere TOML-Datei verwenden. |
-| `--jobs 4` | Für diesen Aufruf vier parallele Aufträge verwenden. |
-| `--version 1.26.3` | Dieses stabile Release auswählen, auch für ein Downgrade. Kein dauerhaftes Festschreiben. |
-| `--force` | Zielversion erneut bauen, auch bei einer neueren lokalen Version. |
-| `--no-restart` | Laufende Prozesse unangetastet lassen. |
-| `--no-notify` | Desktop-Meldungen unterdrücken. |
-| `--rollback` | Letzten gesicherten Dateistand wiederherstellen. |
-| `-v`, `--verbose` | Vollständige Build-Ausgabe anzeigen. |
-| `-h`, `--help` | Aufrufsyntax anzeigen. |
+| Aufruf oder Option     | Wirkung                                                                                   |
+| ---------------------- | ----------------------------------------------------------------------------------------- |
+| Ohne Argumente         | Prüfen und bei Bedarf installieren. Fordert bei Bedarf über sudo Root-Rechte an.          |
+| `--check`              | Ohne Root prüfen und bei Bedarf benachrichtigen.                                          |
+| `--dry-run`            | Ohne Root den Plan anzeigen, ohne Benachrichtigung oder Installation.                     |
+| `--init-config`        | Neue Konfigurationsdatei anlegen.                                                         |
+| `--show-config`        | Effektive Konfiguration als JSON anzeigen.                                                |
+| `--check-dependencies` | Grundwerkzeuge und optionale Programme prüfen.                                            |
+| `--config DATEI`       | Andere TOML-Datei verwenden.                                                              |
+| `--jobs 4`             | Für diesen Aufruf vier parallele Aufträge verwenden.                                      |
+| `--version 1.26.3`     | Dieses stabile Release auswählen, auch für ein Downgrade. Kein dauerhaftes Festschreiben. |
+| `--force`              | Zielversion erneut bauen, auch bei einer neueren lokalen Version.                         |
+| `--no-restart`         | Laufende Prozesse unangetastet lassen.                                                    |
+| `--no-notify`          | Desktop-Meldungen unterdrücken.                                                           |
+| `--rollback`           | Letzten gesicherten Dateistand wiederherstellen.                                          |
+| `-v`, `--verbose`      | Vollständige Build-Ausgabe anzeigen.                                                      |
+| `-h`, `--help`         | Aufrufsyntax anzeigen.                                                                    |
 
 ## Cron und Wiederherstellung
 
@@ -77,7 +77,7 @@ Setze für einen Root-Cronjob in der TOML-Datei **vor** `[cmake]` den Wert `targ
 Bei der Umstellung musst du einen alten Cron-Eintrag für `/usr/local/sbin/update-conky` ersetzen, sonst läuft weiterhin die alte Version. Beispiel für einen täglichen Lauf um 04:15 Uhr mit `sudo crontab -e`, wobei du den absoluten Beispielpfad anpasst.
 
 ```cron
-15 4 * * * /usr/bin/python3 -I /opt/conky-tools/update-conky.py
+15 4 * * * /usr/bin/python3 -I /pfad/zu/update-conky.py
 ```
 
 Eine Sperre verhindert parallele Installationen. Der Updater schreibt keine dauerhaften Fehlerprotokolle. Bei einem Build-Fehler zeigt er standardmäßig bis zu 80 Zeilen aus den letzten 64 KiB des fehlgeschlagenen Schritts an.

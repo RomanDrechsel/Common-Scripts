@@ -36,39 +36,39 @@ python3 update-conky.py --show-config
 
 `--init-config` creates `update-conky.toml` next to the actual Python file even when invoked via a symlink. Existing files are never overwritten. Alternatively, copy the [template](update-conky.example.toml). Git ignores your personal TOML file. Missing keys inherit built-in defaults. Relative paths passed to `--config` use the current working directory.
 
-| Setting | Default | Purpose |
-| --- | --- | --- |
-| `target_user` | `""` | Defaults to the invoking user. Set your desktop account explicitly for root cron. |
-| `build_user` | `"conky-builder"` | Dedicated system account for Git and builds. Created if needed. |
-| `build_root` | `"/tmp"` | Temporary workspace. Check available RAM when using tmpfs. |
-| `install_prefix` | `"/usr/local"` | Manual installation outside the package manager. |
-| `jobs` | `0` | All available CPUs. Set a smaller positive number to limit parallelism. |
-| `language` | `"de"` | Desktop notifications in German. Set to `"en"` for English. |
-| `notifications` | `true` | Send notifications over the user's session bus. |
-| `restart` | `true` | Restart existing instances after updating. |
-| `ccache` | `true` | Use compiler caching when available. |
+| Setting          | Default           | Purpose                                                                           |
+| ---------------- | ----------------- | --------------------------------------------------------------------------------- |
+| `target_user`    | `""`              | Defaults to the invoking user. Set your desktop account explicitly for root cron. |
+| `build_user`     | `"conky-builder"` | Dedicated system account for Git and builds. Created if needed.                   |
+| `build_root`     | `"/tmp"`          | Temporary workspace. Check available RAM when using tmpfs.                        |
+| `install_prefix` | `"/usr/local"`    | Manual installation outside the package manager.                                  |
+| `jobs`           | `0`               | All available CPUs. Set a smaller positive number to limit parallelism.           |
+| `language`       | `"de"`            | Desktop notifications in German. Set to `"en"` for English.                       |
+| `notifications`  | `true`            | Send notifications over the user's session bus.                                   |
+| `restart`        | `true`            | Restart existing instances after updating.                                        |
+| `ccache`         | `true`            | Use compiler caching when available.                                              |
 
 The `[cmake]` section contains boolean switches. X11, Wayland, Lua/Cairo, Imlib2, RSVG and NVIDIA NVML are enabled. Set `BUILD_NVIDIA_NVML = false` if you do not use NVML. Keep `RELEASE = true`. Changes to CMake switches trigger a rebuild. Existing installations with no recorded settings are rebuilt once even at the same version. Newer local versions are preserved by default. A stable release replaces a prerelease with the same version number such as `1.26.3-pre`.
 
 ## Options
 
-| Command or option | Effect |
-| --- | --- |
-| No arguments | Check and install as needed. Requests root privileges through sudo when necessary. |
-| `--check` | Check without root and notify if a build is available. |
-| `--dry-run` | Preview the plan without root, notifications or installation. |
-| `--init-config` | Create a new configuration file. |
-| `--show-config` | Print effective settings as JSON. |
-| `--check-dependencies` | Check basic tools and optional programs. |
-| `--config FILE` | Use an alternate TOML file. |
-| `--jobs 4` | Use four parallel jobs for this run. |
-| `--version 1.26.3` | Select this stable release, allowing a downgrade. Applies to this run only. |
-| `--force` | Rebuild even if a newer local version exists. |
-| `--no-restart` | Leave running processes alone. |
-| `--no-notify` | Suppress desktop notifications. |
-| `--rollback` | Restore the last saved files. |
-| `-v`, `--verbose` | Print full build output. |
-| `-h`, `--help` | Show usage. |
+| Command or option      | Effect                                                                             |
+| ---------------------- | ---------------------------------------------------------------------------------- |
+| No arguments           | Check and install as needed. Requests root privileges through sudo when necessary. |
+| `--check`              | Check without root and notify if a build is available.                             |
+| `--dry-run`            | Preview the plan without root, notifications or installation.                      |
+| `--init-config`        | Create a new configuration file.                                                   |
+| `--show-config`        | Print effective settings as JSON.                                                  |
+| `--check-dependencies` | Check basic tools and optional programs.                                           |
+| `--config FILE`        | Use an alternate TOML file.                                                        |
+| `--jobs 4`             | Use four parallel jobs for this run.                                               |
+| `--version 1.26.3`     | Select this stable release, allowing a downgrade. Applies to this run only.        |
+| `--force`              | Rebuild even if a newer local version exists.                                      |
+| `--no-restart`         | Leave running processes alone.                                                     |
+| `--no-notify`          | Suppress desktop notifications.                                                    |
+| `--rollback`           | Restore the last saved files.                                                      |
+| `-v`, `--verbose`      | Print full build output.                                                           |
+| `-h`, `--help`         | Show usage.                                                                        |
 
 ## Cron and recovery
 
@@ -77,7 +77,7 @@ For a root cron job set `target_user = "roman"` **above** `[cmake]` in the TOML 
 Replace any old cron entry pointing to `/usr/local/sbin/update-conky` to avoid running the old version. Use `sudo crontab -e` and adjust the absolute path in this example for a daily run at 04:15.
 
 ```cron
-15 4 * * * /usr/bin/python3 -I /opt/conky-tools/update-conky.py
+15 4 * * * /usr/bin/python3 -I /path/to/update-conky.py
 ```
 
 A lock prevents concurrent installations. The updater keeps no persistent error logs. By default, a failed build prints up to 80 lines from the final 64 KiB of the failed step's output.
