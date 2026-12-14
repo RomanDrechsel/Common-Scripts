@@ -1,0 +1,87 @@
+# Copy to update-conky.toml next to update-conky.py.
+# Set a desktop account explicitly for unattended root jobs.
+target_user = "" # Empty = invoking user. For root cron set e.g. "roman".
+build_user = "conky-builder"
+build_root = "/tmp"
+install_prefix = "/usr/local"
+jobs = 0 # 0 = available CPUs
+notifications = true
+language = "de" # de or en
+restart = true
+ccache = true # Use when installed
+
+[cmake]
+# Stable release version without the development suffix
+RELEASE = true
+# Graphical backends and windows
+BUILD_X11 = true
+BUILD_WAYLAND = true
+OWN_WINDOW = true
+BUILD_XFT = true
+BUILD_XINERAMA = true
+BUILD_XDBE = true
+BUILD_XDAMAGE = true
+BUILD_XFIXES = true
+BUILD_XSHAPE = true
+BUILD_MOUSE_EVENTS = true
+
+# Graphics and Lua
+BUILD_IMLIB2 = true
+BUILD_LUA_CAIRO = true
+# Required for conky_surface() with the X11 / XWayland backend.
+BUILD_LUA_CAIRO_XLIB = true
+BUILD_LUA_IMLIB2 = true
+BUILD_LUA_RSVG = true
+BUILD_LUA_TEXT = true
+BUILD_COLOUR_NAME_MAP = true
+BUILD_MATH = false
+
+# Hardware monitoring
+BUILD_NVIDIA = false
+BUILD_NVIDIA_NVML = true
+BUILD_IOSTATS = true
+BUILD_IBM = false
+BUILD_HDDTEMP = false
+BUILD_INTEL_BACKLIGHT = false
+BUILD_APCUPSD = false
+
+# Network
+BUILD_IPV6 = true
+BUILD_PORT_MONITORS = false
+BUILD_CURL = false
+BUILD_WLAN = false
+BUILD_HTTP = false
+BUILD_RSS = false
+
+# Audio
+BUILD_PULSEAUDIO = false
+BUILD_OPENSOUNDSYS = false
+
+# Music players
+BUILD_AUDACIOUS = false
+BUILD_CMUS = false
+BUILD_MOC = false
+BUILD_MPD = false
+BUILD_XMMS2 = false
+
+# Additional data sources
+BUILD_MYSQL = false
+BUILD_ICAL = false
+BUILD_IRC = false
+BUILD_JOURNAL = false
+
+# General features
+BUILD_I18N = false
+BUILD_BUILTIN_CONFIG = true
+ENABLE_RUNTIME_TWEAKS = true
+BUILD_OLD_CONFIG = false
+BUILD_NCURSES = false
+BUILD_ICONV = false
+
+# Development and documentation
+BUILD_EXTRAS = false
+BUILD_DOCS = false
+BUILD_TESTING = false
+CHECK_CODE_QUALITY = false
+MAINTAINER_MODE = false
+CODE_COVERAGE = false

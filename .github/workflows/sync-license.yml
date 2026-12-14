@@ -1,0 +1,70 @@
+name: Sync LICENSE
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - LICENSE
+      - .github/workflows/sync-license.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-license-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Update existing script licenses
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ -L LICENSE || ! -f LICENSE || ! -s LICENSE ]]
+          then
+              echo "::error::Root LICENSE must be a non-empty regular file."
+              exit 1
+          fi
+
+          # Only update tracked licenses one level below the repository root.
+          git ls-files -z -- ':(glob)*/LICENSE' | while IFS= read -r -d '' target
+          do
+              # Replace links to the root license without writing through them.
+              if [[ -L "$target" ]]
+              then
+                  if [[ "$(readlink -- "$target")" != "../LICENSE" ]]
+                  then
+                      echo "Skipping unrelated link: $target"
+                      continue
+                  fi
+
+                  unlink -- "$target"
+              elif [[ ! -f "$target" ]] || cmp -s LICENSE "$target"
+              then
+                  continue
+              fi
+
+              cp -- LICENSE "$target"
+              git --literal-pathspecs add -- "$target"
+              echo "Updated $target"
+          done
+
+          if git diff --cached --quiet
+          then
+              echo "All licenses are up to date."
+              exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Sync script licenses with root LICENSE"
+          git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
