@@ -1,5 +1,7 @@
 # Linux Scripts
 
+🇬🇧 **English** · 🇩🇪 [Deutsch](./README.de.md)
+
 A collection of useful scripts for Linux, automation,
 backup and software development.
 
@@ -13,6 +15,7 @@ backup and software development.
 | [Node.js LESS Compiler](./Node-Less-Compiler)                        | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/javascript/javascript-original.svg" width="24" alt="Javascript" /> Javascript | A reusable Node.js command-line tool for compiling LESS files into regular `.css` and minified `.min.css` files                                                                                                                                                                                     |
 | [Bash Remote SSH / rsync Helper](./Shell-Remote-SSH/)                | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/bash/bash-original.svg" width="24" alt="Bash"> Bash                           | Reusable Bash helper for uploading files and synchronizing directories with a remote Linux server using `rsync` over SSH                                                                                                                                                                            |
 | [Toggle Sounds](./Toggle-Sounds/)                                    | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/bash/bash-original.svg" width="24" alt="Bash"> Bash                           | Control music and video playback in MPRIS-compatible browsers and media players with a single keyboard shortcut.<br /><br /> With `--mute`, the script also mutes the default audio output. Press the shortcut again to unmute and resume only the players it paused.                               |
+| [Update Conky](./Update-Conky/)                                      | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/python/python-original.svg" width="24" alt="Python"> Python                   | Build and install stable Conky releases from source. Configure build options in TOML, check dependencies before downloading the source, and roll back the last installation if needed.                                                                                                             |
 
 ## License and author
 

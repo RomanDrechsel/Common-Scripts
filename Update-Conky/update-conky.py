@@ -298,8 +298,111 @@ def select_generator() -> str | None:
     return None
 
 
-def dependencies():
-    required = "git curl cmake tar ldconfig useradd pkg-config".split()
+# Each entry is a pkg-config requirement. A pipe separates alternatives.
+# Only check explicit overrides. Upstream defaults vary between releases.
+REQUIRED_MODULES = {
+    "BUILD_WAYLAND": ("wayland-protocols>=1.13", "cairo", "pango"),
+    "BUILD_LUA_CAIRO": ("cairo>=1.14",),
+    "BUILD_LUA_CAIRO_XLIB": ("cairo-xlib",),
+    "BUILD_IMLIB2": ("imlib2|Imlib2",),
+    "BUILD_LUA_IMLIB2": ("imlib2|Imlib2",),
+    "BUILD_LUA_RSVG": ("librsvg-2.0>=2.52",),
+    "BUILD_LUA_TEXT": ("fontconfig", "harfbuzz"),
+    "BUILD_PULSEAUDIO": ("libpulse",),
+    "BUILD_JOURNAL": ("libsystemd>=205|libsystemd-journal>=205",),
+    "BUILD_XMMS2": ("xmms2-client>=0.6",),
+    "BUILD_AUDACIOUS": ("glib-2.0>=2.36",),
+}
+
+# CMake can also discover these through headers or libraries without .pc files.
+ADVISORY_MODULES = {
+    "BUILD_WAYLAND": ("wayland-client", "pangocairo", "pangofc", "pangoft2"),
+    "BUILD_X11": ("x11", "xi"),
+    "BUILD_XFT": ("xft", "fontconfig"),
+    "BUILD_XINERAMA": ("xinerama",),
+    "BUILD_XDBE": ("xext",),
+    "BUILD_XSHAPE": ("xext",),
+    "BUILD_XDAMAGE": ("xdamage", "xfixes"),
+    "BUILD_XFIXES": ("xfixes",),
+    "BUILD_LUA_TEXT": ("freetype2",),
+    "BUILD_CURL": ("libcurl",),
+    "BUILD_RSS": ("libxml-2.0", "libcurl"),
+    "BUILD_HTTP": ("libmicrohttpd>=0.9.25",),
+    "BUILD_NCURSES": ("ncurses|ncursesw",),
+    "BUILD_ICAL": ("libical",),
+    "BUILD_MYSQL": ("mysqlclient|libmariadb|mariadb",),
+    "BUILD_AUDACIOUS": ("audacious", "audclient", "dbus-glib-1"),
+}
+
+
+def module_requirements(flags, rules):
+    """Group shared dependencies by the options that request them."""
+    requirements = {}
+    for option, modules in rules.items():
+        if not flags.get(option):
+            continue
+
+        for module in modules:
+            requirements.setdefault(module, []).append(option)
+
+    return requirements
+
+
+def module_available(requirement):
+    """Check alternatives individually so version constraints stay intact."""
+    for module in requirement.split("|"):
+        if sp.run(["pkg-config", "--exists", module.replace(">=", " >= ")], check=False).returncode == 0:
+            return True
+
+    return False
+
+
+def check_libraries(flags, missing, verbose):
+    required = module_requirements(flags, REQUIRED_MODULES)
+    advisory = module_requirements(flags, ADVISORY_MODULES)
+    advisory["lua>=5.3|lua5.5|lua5.4|lua5.3|lua-5.5|lua-5.4|lua-5.3|lua55|lua54|lua53"] = ["Conky"]
+
+    if "cairo" in required and "cairo>=1.14" in required:
+        required["cairo>=1.14"].extend(required.pop("cairo"))
+
+    for module, options in advisory.items():
+        if module in required:
+            required[module].extend(options)
+
+    for module, options in (advisory | required).items():
+        name = module.replace("|", " or ")
+        if module.startswith("lua>="):
+            name = "Lua >= 5.3"
+
+        label = f"{name} ({', '.join(options)})"
+        if module_available(module):
+            if verbose:
+                log(f"Found: {label}")
+            continue
+
+        if module in required:
+            missing.append(label)
+        else:
+            log(f"Warning: pkg-config could not verify {label}. CMake will check the build.")
+
+    if flags.get("BUILD_WAYLAND"):
+        scanner = sp.run(["pkg-config", "--variable=wayland_scanner", "wayland-scanner"], capture_output=True, text=True, check=False)
+        if scanner.returncode or not shutil.which(scanner.stdout.strip()):
+            missing.append("wayland-scanner (BUILD_WAYLAND, check the wayland package)")
+
+
+def dependencies(config, report=False, verbose=False):
+    """Validate tools and explicitly enabled features before cloning Conky."""
+    flags = config["cmake"]
+    required = "git curl cmake tar ldconfig pkg-config".split()
+    if flags.get("BUILD_LUA_CAIRO"):
+        required.append("patch")
+
+    try:
+        pwd.getpwnam(config["build_user"])
+    except KeyError:
+        required.append("useradd")
+
     missing = [name for name in required if not shutil.which(name)]
     generator = select_generator()
     if not generator:
@@ -308,12 +411,20 @@ def dependencies():
     for names in (("cc", "gcc", "clang"), ("c++", "g++", "clang++")):
         if not any(map(shutil.which, names)):
             missing.append("/".join(names))
+
+    if "pkg-config" not in missing:
+        check_libraries(flags, missing, verbose)
+
     if missing:
-        raise ValueError("Missing: " + ", ".join(missing))
-    log(f"CMake generator: {generator}")
-    log("Build tools available. CMake checks release-specific libraries during configuration.")
-    for tool in ("ccache", "notify-send"):
-        log(f"{tool}: {shutil.which(tool) or 'optional, missing'}")
+        raise ValueError("Missing or incompatible dependencies:\n  - " + "\n  - ".join(missing))
+
+    if report:
+        log(f"CMake generator: {generator}")
+        log("Required preflight checks passed. CMake checks upstream defaults and remaining dependencies.")
+        for tool in ("ccache", "notify-send"):
+            log(f"{tool}: {shutil.which(tool) or 'optional, missing'}")
+
+    return generator
 
 
 def build(config, tag, work, verbose, generator):
@@ -580,12 +691,7 @@ def update(args, config):
         log(f"Install: {prefix}, jobs: {config['jobs']}, restart: {config['restart']}, build user: {config['build_user']}")
     if not action or args.check or args.dry_run:
         return
-    for tool in ("git", "cmake", "tar", "ldconfig"):
-        if not shutil.which(tool):
-            raise ValueError(f"Missing tool: {tool}")
-    generator = select_generator()
-    if not generator:
-        raise ValueError("Missing: ninja or make")
+    generator = dependencies(config, verbose=args.verbose)
 
     started = time.monotonic()
     notify(config, f"Conky {target} wird kompiliert.", f"Building Conky {target}.")
@@ -622,7 +728,7 @@ def main():
         log(json.dumps(config, indent=2))
         return
     if args.check_dependencies:
-        dependencies()
+        dependencies(config, report=True, verbose=args.verbose)
         return
     if args.check or args.dry_run:
         update(args, config)
