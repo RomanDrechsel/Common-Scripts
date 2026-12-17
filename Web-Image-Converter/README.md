@@ -1,62 +1,109 @@
-# Web Image Converter
+# img2picture
 
-🇬🇧 English · [🇩🇪 Deutsch](README.de.md)
+[🇩🇪 Deutsch](README.de.md)
 
-Convert still images for your website. Each command prints one HTML `<picture>` element per successful input. Sources appear in ascending order by file size so browsers can load the smallest supported variant and reduce transfer size.
+Convert still images from Bash or Zsh. Use `png photo.jpg` for one format or `img2picture photo.jpg` to create AVIF, WebP and PNG alongside the original JPEG. The command creates image files at the original resolution. After a successful conversion, `img2picture` prints a ready-to-use `<picture>` element. This can reduce image transfer sizes on your website by letting the browser load the smallest supported variant.
 
-## Installation on Manjaro and Arch Linux
+## Installation
 
-You need Python 3 and Pillow with the encoders you plan to use. For all formats, use Pillow 11.3 or later with AVIF and WebP support. A virtual environment is optional. You can use the system Python directly if it provides the required encoders.
+From the project directory, run only the two commands for your distribution.
 
-Run these commands from the directory containing `install.sh`. Check for existing files with the same names in `/usr/local/bin` first. The installer replaces them.
+The installer checks image format support and installs the five commands in `/usr/local/bin` and the Python files in `/usr/local/lib/img2picture`. To update, run `sudo ./install.sh` again.
+
+For all four formats, use Pillow 11.3 or later with AVIF and WebP support. Older distribution packages may lack some encoders.
+
+### Manjaro / Arch Linux
 
 ```bash
 sudo pacman -S --needed python python-pillow
-python3 src/python/img2picture.py --check
 sudo ./install.sh
-img2picture --check
 ```
 
-The installer copies the commands to `/usr/local/bin` without the `.py` extension. Keep the shared module `image_converter.py` alongside them. The commands use the first `python3` on your `PATH`. If an encoder is missing, run `command -v python3` to see whether an active virtual environment takes precedence over system Python. For a single format, test just that command, for example `webp --check`.
+### Debian / Ubuntu / Linux Mint
 
-If `/usr/local/bin` is on your `PATH`, Bash and Zsh find the commands directly. Remove the old line sourcing `load.sh` from `~/.bashrc` or `~/.zshrc`. Open a new terminal and run `type -a img2picture` to check for old shell functions that might still take precedence.
+```bash
+sudo apt install python3 python3-pil
+sudo ./install.sh
+```
 
-For a user-only installation, run `./install.sh "$HOME/.local/bin"` if that directory is on your `PATH`. To run directly from the source tree, use `python3 src/python/img2picture.py photo.png`.
+### Fedora
+
+```bash
+sudo dnf install python3 python3-pillow
+sudo ./install.sh
+```
+
+### openSUSE Tumbleweed
+
+```bash
+sudo zypper install python3 python3-Pillow
+sudo ./install.sh
+```
+
+### Gentoo
+
+```bash
+sudo emerge --ask dev-lang/python dev-python/pillow
+sudo ./install.sh
+```
 
 ## Usage
 
 | Command | Result |
 | --- | --- |
-| `img2picture photo.png > photo.html` | All four formats and an HTML file |
-| `avif -q 75 photo.png` | AVIF at quality 75 |
+| `png -c 9 "my photo.jpg"` | Lossless PNG compression from 0 to 9, default 9 |
+| `jpeg -b "#294B72" logo.png` | `logo.jpg` with a solid background, default white |
 | `webp -q lossless logo.png` | Lossless WebP |
-| `jpeg -b '#ffffff' logo.png` | JPEG with a white background. `jpg` works too |
-| `png -c 9 photo.jpg` | PNG at maximum compression |
+| `avif -q 80 *.jpg` | One AVIF per JPEG |
+| `img2picture -q 85 -c 6 -b white photo.tif` | AVIF, WebP, JPEG and PNG |
+| `png -- -photo.jpg` | Filename beginning with a dash |
 
-Images are saved beside the input. A matching original stays unchanged even with `--force`. Multiple inputs are supported, for example `img2picture *.png > gallery.html`. Animated and multipage files are rejected.
+- `-q, --quality` accepts 1–100 for JPEG, WebP and AVIF (default 85). In `img2picture`, PNG uses `-c, --compression` independently. Standalone `png -q` divides by ten, rounds down and caps at 9. Use either option for standalone PNG.
+- `-b, --background, --transparent-to` controls JPEG transparency replacement. Use a named color or quoted RGB hex code.
+- Files use the input directory and stem. Matching formats are skipped, so `photo.jpeg` stays `photo.jpeg`. Existing targets cause an error unless you use `-f, --force`. Inputs and duplicate targets in the same invocation are protected. Avoid batches with identical stems.
+- `--check` tests the requested encoders in memory. Each conversion runs this check first. If AVIF fails, try `png --check` or `webp --check` individually. Codec support depends on your Pillow build. Use `-h` for help or run directly with `python3 src/python/png.py photo.jpg` from the project directory.
+- Exit codes are 0 for success or a matching format, 1 for dependency or file errors, 2 for invalid options and 127 for a missing Python interpreter in the shell. File errors do not roll back successful outputs.
 
-- `-q` or `--quality` accepts 1 to 100 for AVIF, WebP and JPEG (default 85). Only `webp` also accepts `lossless`.
-- `-c` or `--compression` sets PNG compression from 0 to 9 (default 9) for `png` and `img2picture`. The `png` command also accepts `-q` as an alternative. Compression does not affect PNG image quality.
-- `-b`, `--background` or `--transparent-to` sets the opaque JPEG background for `jpeg`, `jpg` and `img2picture` (default white).
-- `-f` or `--force` replaces existing outputs. Otherwise existing targets trigger an error.
-- `--help` shows command-specific options. `--check` tests the encoders without converting files.
+## Add image variants incrementally
 
-## HTML output
+```sh
+png photo.jpg
+webp photo.jpg > picture.html
+```
 
-Example for `img2picture photo.png` when AVIF is smallest and JPEG is smaller than PNG.
+All five commands print HTML after successful processing. Starting with just `photo.jpg`, the first block includes JPEG and PNG. The second command finds the existing PNG and lists JPEG, PNG and WebP in file size order. Use `--alt` to set alternative text or `--no-html` to suppress HTML.
+
+Only the output directory is scanned. The filename stem must match exactly, including case. Extensions `.jpg`, `.jpeg`, `.png`, `.webp` and `.avif` are matched case-insensitively. Multiple files of the same format are included. Discovery does not verify image contents or freshness. Remove outdated variants before publishing.
+
+## Reduce image transfer sizes on your website
+
+```sh
+img2picture --alt "Mountain lake at sunrise" photo.jpg > picture.html
+```
+
+For each successful input, the script sorts all matching `<source>` elements by actual file size in bytes, smallest first. It includes the original if it is already JPEG, PNG, WebP or AVIF. The browser selects the first supported source without downloading all the candidates to compare them.
+
+For example, if WebP is smallest, followed by AVIF, JPEG and PNG, the output looks like this.
 
 ```html
 <picture>
-  <source type="image/avif" srcset="photo.avif">
-  <source type="image/webp" srcset="photo.webp">
-  <source type="image/jpeg" srcset="photo.jpg">
-  <source type="image/png" srcset="photo.png">
-  <img src="photo.jpg" alt="">
+    <source srcset="photo.webp" type="image/webp">
+    <source srcset="photo.avif" type="image/avif">
+    <source srcset="photo.jpg" type="image/jpeg">
+    <source srcset="photo.png" type="image/png">
+    <img src="photo.jpg" alt="Mountain lake at sunrise">
 </picture>
 ```
 
-The browser selects the first supported source. Single-format commands include the output and the original if it is AVIF, WebP, JPEG or PNG. The fallback is the smallest available JPEG or PNG, or the smallest variant if neither exists. For transparent images, selecting JPEG may visibly change the background.
+The final `<img>` uses the smallest available JPEG or PNG as a fallback. If neither exists, it uses the smallest matching file. That file also appears in the sorted sources so a particularly small JPEG or PNG can win.
 
-URLs contain only URL-encoded filenames. Place the images beside the web page or adjust the paths. Add descriptive alt text for meaningful images.
+- Without redirection, the code appears in your terminal. Only HTML goes to `stdout`. Sizes and diagnostics go to `stderr`. A failed input produces no HTML block for that image. Use `--no-html` for the previous output.
+- Upload every referenced file. URLs contain only the filename. If images live in a subdirectory, add its path to every `srcset` and `src`. Special characters in filenames are URL-encoded.
+- `--alt` applies to every image in one invocation. It defaults to `alt=""`. Supply meaningful descriptions for informative images.
+- Ranking considers file size only. JPEG replaces transparency with the background color. To preserve transparency, remove the JPEG source and use PNG for `<img>`. Actual savings depend on the image and browser.
 
-During conversion, HTML goes to `stdout` and size reports and errors go to `stderr`. If any variant fails, the command omits HTML for that input, keeps completed files and continues with subsequent inputs. Exit codes are 0 for success, 1 for processing errors and 2 for invalid arguments.
+## Limits and tests
+
+Inputs must be readable by Pillow. Multi-frame images are rejected. Conversion applies EXIF orientation and uses 8-bit RGB or RGBA. RGB profiles are passed to the encoders. Other metadata such as EXIF and GPS is omitted from new files. Original files retain their metadata. Keep your originals, especially for high-bit-depth and CMYK images.
+
+Run `python3 -B tests/test_cli.py -v` from this folder with the configured Python interpreter and all codecs available.
