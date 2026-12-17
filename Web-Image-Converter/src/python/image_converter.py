@@ -3,14 +3,25 @@
 import argparse
 import os
 import sys
+from html import escape
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.parse import quote
 
+try:
+    from PIL import Image, ImageColor, ImageOps
+except (ImportError, OSError) as exc:
+    PILLOW_ERROR = str(exc)
+else:
+    PILLOW_ERROR = None
+
+ENCODER_ERRORS = (OSError, ValueError, KeyError, RuntimeError, ImportError, OverflowError)
 EXTENSIONS = {"avif": ".avif", "webp": ".webp", "jpeg": ".jpg", "png": ".png"}
 
 
 def quality(value):
+    """Parse a quality percentage or the lossless WebP setting."""
     if value.lower() == "lossless":
         return "lossless"
 
@@ -22,7 +33,9 @@ def quality(value):
 
 
 def arguments(command, formats):
-    parser = argparse.ArgumentParser(description="Convert still images to " + ", ".join(formats) + ".")
+    """Parse and validate the options for the selected command."""
+    description = "Convert still images to " + ", ".join(formats) + " and print HTML."
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("-s", "--script", help="Display name for usage text")
     parser.add_argument("--check", action="store_true", help="Test required encoders and exit")
     parser.add_argument("-f", "--force", action="store_true", help="Replace existing outputs")
@@ -36,10 +49,15 @@ def arguments(command, formats):
 
     parser.add_argument("-q", "--quality", type=quality, help=hint)
     if "png" in formats:
-        parser.add_argument("-c", "--compression", type=int, choices=range(10), help="PNG compression (default 9)")
+        parser.add_argument(
+            "-c", "--compression", type=int, choices=range(10), help="PNG compression (default 9)"
+        )
 
     if "jpeg" in formats:
-        parser.add_argument("-b", "--background", "--transparent-to", default="white", help="JPEG background (default white)")
+        parser.add_argument(
+            "-b", "--background", "--transparent-to", default="white",
+            help="JPEG background (default white)"
+        )
 
     if len(sys.argv) > 2 and sys.argv[1] in ("-s", "--script"):
         parser.prog = sys.argv[2]
@@ -63,6 +81,7 @@ def arguments(command, formats):
 
 
 def options(fmt, args):
+    """Build Pillow encoder options for the requested format."""
     if fmt == "png":
         return {"compress_level": args.compression}
 
@@ -77,7 +96,8 @@ def options(fmt, args):
     return {"quality": args.quality or 85}
 
 
-def check_encoders(image, formats, args):
+def check_encoders(formats, args):
+    """Test each requested encoder with an in-memory image."""
     success = True
     for fmt in formats:
         try:
@@ -85,10 +105,14 @@ def check_encoders(image, formats, args):
             if fmt == "jpeg":
                 mode = "RGB"
 
-            with image.new(mode, (16, 16)) as sample:
+            with Image.new(mode, (16, 16)) as sample:
                 sample.save(BytesIO(), format=fmt.upper(), **options(fmt, args))
-        except Exception as error:
-            print(f"Error: {fmt.upper()} encoder unavailable ({error}). Install Pillow with {fmt.upper()} support.", file=sys.stderr)
+        except ENCODER_ERRORS as error:
+            print(
+                f"Error: {fmt.upper()} encoder unavailable ({error}). "
+                f"Install Pillow with {fmt.upper()} support.",
+                file=sys.stderr
+            )
             success = False
         else:
             if args.check:
@@ -98,16 +122,20 @@ def check_encoders(image, formats, args):
 
 
 def readable_size(size):
-    for unit in ("B", "KiB", "MiB", "GiB"):
-        if size < 1024 or unit == "GiB":
+    """Format a byte count using binary units."""
+    for unit in ("B", "KiB", "MiB"):
+        if size < 1024:
             return f"{size:g} {unit}"
         size = round(size / 1024, 2)
 
+    return f"{size:g} GiB"
 
-def save_image(image, destination, fmt, args, image_module):
+
+def save_image(image, destination, fmt, args):
+    """Write an image without replacing existing files unless requested."""
     output = image
     if fmt == "jpeg" and image.mode == "RGBA":
-        output = image_module.new("RGB", image.size, args.background)
+        output = Image.new("RGB", image.size, args.background)
         output.paste(image, mask=image.getchannel("A"))
 
     settings = options(fmt, args)
@@ -132,14 +160,14 @@ def save_image(image, destination, fmt, args, image_module):
         os.replace(temporary, destination)
 
 
-def convert(source, formats, args, image_module, image_ops, inputs, targets):
-    original_size = source.stat().st_size
-    with image_module.open(source) as opened:
+def load_image(source):
+    """Load a single frame and apply its EXIF orientation."""
+    with Image.open(source) as opened:
         if getattr(opened, "n_frames", 1) != 1:
             raise ValueError("Only single-frame images are supported.")
 
         original_format = opened.format.lower()
-        oriented = image_ops.exif_transpose(opened)
+        oriented = ImageOps.exif_transpose(opened)
         mode = "RGB"
         if "A" in oriented.getbands() or "transparency" in oriented.info:
             mode = "RGBA"
@@ -149,46 +177,90 @@ def convert(source, formats, args, image_module, image_ops, inputs, targets):
         if oriented.mode in ("RGB", "RGBA") and oriented.info.get("icc_profile"):
             image.info["icc_profile"] = oriented.info["icc_profile"]
 
+    return image, original_format
+
+
+def picture_html(variants):
+    """Build relative image URLs in ascending byte order with a legacy fallback."""
+    ordered = sorted(variants.items(), key=lambda item: item[1].stat().st_size)
+    urls = {fmt: escape(quote(path.name)) for fmt, path in ordered}
+    legacy = (url for fmt, url in urls.items() if fmt in ("jpeg", "png"))
+    fallback = next(legacy, next(iter(urls.values())))
+    lines = ["<picture>"]
+    for fmt, url in urls.items():
+        lines.append(f'  <source type="image/{fmt}" srcset="{url}">')
+
+    lines.extend([f'  <img src="{fallback}" alt="">', "</picture>"])
+    return "\n".join(lines)
+
+
+def write_variant(source, image, fmt, args, destination):
+    """Report conversion statistics separately from the HTML output."""
+    original_size = source.stat().st_size
+    save_image(image, destination, fmt, args)
+    size = destination.stat().st_size
+    print(
+        f"{source} → {destination}  {readable_size(original_size)} → "
+        f"{readable_size(size)} ({size / original_size - 1:+.1%})",
+        file=sys.stderr
+    )
+
+
+def convert(source, formats, args, inputs, targets):
+    """Emit one picture element only when all requested outputs succeeded."""
+    image, original_format = load_image(source)
+    variants = {}
+    if original_format in EXTENSIONS:
+        variants[original_format] = source
+
     success = True
     for fmt in formats:
         if original_format == fmt:
-            print(f"Skip {source} (already {fmt.upper()})")
+            print(f"Skip {source} (already {fmt.upper()})", file=sys.stderr)
             continue
 
         destination = source.with_suffix(EXTENSIONS[fmt])
-        key = destination.resolve()
         try:
+            key = destination.resolve()
             if key in inputs or key in targets:
                 raise ValueError("Output conflicts with an input or another output.")
 
             targets.add(key)
-            save_image(image, destination, fmt, args, image_module)
-            size = destination.stat().st_size
-            print(f"{source} → {destination}  {readable_size(original_size)} → {readable_size(size)} ({size / original_size - 1:+.1%})")
+            write_variant(source, image, fmt, args, destination)
+            variants[fmt] = destination
         except FileExistsError:
             print(f"Error: {destination} exists. Use --force to replace it.", file=sys.stderr)
             success = False
-        except Exception as error:
+        except ENCODER_ERRORS as error:
             print(f"Error writing {destination}: {error}", file=sys.stderr)
             success = False
+
+    if success:
+        print(picture_html(variants))
 
     return success
 
 
 def main(command):
+    """Run the selected conversion command and return its exit status."""
     formats = [command]
     if command == "img2picture":
         formats = list(EXTENSIONS)
 
     args = arguments(command, formats)
-    try:
-        from PIL import Image, ImageColor, ImageOps
-    except (ImportError, OSError) as error:
-        print(f"Error: Pillow unavailable ({error}). Install Pillow in {sys.executable} (see README).", file=sys.stderr)
+    if PILLOW_ERROR is not None:
+        print(
+            f"Error: Pillow unavailable ({PILLOW_ERROR}). "
+            f"Install Pillow in {sys.executable} (see README).",
+            file=sys.stderr
+        )
         return 1
 
-    if not check_encoders(Image, formats, args):
-        print("For all formats use Pillow >= 11.3 with AVIF and WebP support. See README.", file=sys.stderr)
+    if not check_encoders(formats, args):
+        print(
+            "For all formats use Pillow >= 11.3 with AVIF and WebP support. See README.",
+            file=sys.stderr
+        )
         return 1
 
     if "jpeg" in formats:
@@ -214,9 +286,9 @@ def main(command):
 
     for source in sources:
         try:
-            if not convert(source, formats, args, Image, ImageOps, inputs, targets):
+            if not convert(source, formats, args, inputs, targets):
                 status = 1
-        except Exception as error:
+        except (OSError, ValueError, SyntaxError, EOFError, Image.DecompressionBombError) as error:
             print(f"Error reading {source}: {error}", file=sys.stderr)
             status = 1
 

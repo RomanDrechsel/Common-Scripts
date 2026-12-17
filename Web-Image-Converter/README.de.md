@@ -1,72 +1,62 @@
-# img2picture
+# Web Image Converter
 
-[🇬🇧 English](README.md)
+[🇬🇧 English](README.md) · 🇩🇪 Deutsch
 
-Mit `png foto.jpg` wandelst du ein einzelnes Bild um. Mit `img2picture foto.jpg` erzeugst du AVIF, WebP und PNG neben dem ursprünglichen JPEG. Die Auflösung bleibt erhalten. Unten findest du ein HTML-Beispiel, um die Dateien auf einer Webseite einzubinden.
+Konvertiere Einzelbilder für deine Website. Jeder Befehl gibt pro erfolgreich verarbeitetem Bild ein HTML-Element `<picture>` aus. Die Quellen sind nach aufsteigender Dateigröße sortiert. So kann der Browser die kleinste unterstützte Variante laden und die übertragene Datenmenge reduzieren.
 
-## Installation
+## Installation unter Manjaro und Arch Linux
 
-Entpacke den Ordner nach `~/.local/share/img2picture` oder passe die Pfade an. Empfohlen sind eine aktuelle Python-Version ab 3.9 und Pillow ab 11.3 mit den benötigten Codecs. Externe Konverter brauchst du nicht.
+Du brauchst Python 3 und Pillow mit den gewünschten Encodern. Für alle Formate empfiehlt sich Pillow ab 11.3 mit AVIF- und WebP-Unterstützung. Eine virtuelle Umgebung ist optional. Wenn dein System-Python alle Encoder bereitstellt, brauchst du keine venv.
 
-Wenn Python und Pillow über deine Distribution installiert sind, probiere zuerst diese Befehle aus.
+Führe diese Befehle im Verzeichnis mit `install.sh` aus. Prüfe vorab, ob gleichnamige Dateien in `/usr/local/bin` vorhanden sind. Die Installation ersetzt sie.
 
-```sh
-. "$HOME/.local/share/img2picture/load.sh"
+```bash
+sudo pacman -S --needed python python-pillow
+python3 src/python/img2picture.py --check
+sudo ./install.sh
 img2picture --check
 ```
 
-Fehlt Pillow oder ein Encoder, kannst du eine eigene virtuelle Umgebung verwenden. Installiere dafür zunächst Python 3 mit venv und pip über deine Paketverwaltung. Unter Debian und Ubuntu brauchst du dafür gegebenenfalls das Paket `python3-venv`.
+Der Installer kopiert die Befehle ohne `.py` nach `/usr/local/bin`. Das gemeinsame Modul `image_converter.py` liegt daneben und muss dort bleiben. Die Befehle verwenden das erste `python3` im `PATH`. Wenn ein Encoder fehlt, prüfe mit `command -v python3`, ob eine aktive venv das System-Python verdeckt. Für ein einzelnes Format reicht der entsprechende Test, etwa `webp --check`.
 
-```sh
-cd "$HOME/.local/share/img2picture"
-python3 -m venv .venv
-.venv/bin/python -m pip install --upgrade pip
-.venv/bin/python -m pip install -r requirements.txt
-IMG2PICTURE_PYTHON="$PWD/.venv/bin/python"
-. ./load.sh
-img2picture --check
-```
+Wenn `/usr/local/bin` im `PATH` steht, finden Bash und Zsh die Befehle direkt. Du kannst die bisherige Zeile zum Laden von `load.sh` aus `~/.bashrc` oder `~/.zshrc` entfernen. Öffne anschließend ein neues Terminal und prüfe mit `type -a img2picture`, ob eine alte Shell-Funktion den Befehl noch überlagert.
 
-Füge die folgenden Zeilen in deine `~/.bashrc` oder `~/.zshrc` ein. Wenn du das systemweite Python verwendest, entfällt die erste Zeile. Öffne anschließend ein neues Terminal. Bash benötigt zur Pfadermittlung `dirname` und `readlink -f`.
-
-```sh
-IMG2PICTURE_PYTHON="$HOME/.local/share/img2picture/.venv/bin/python"
-. "$HOME/.local/share/img2picture/load.sh"
-```
-
-Sowohl `.` als auch `source` laden die Funktionen in die aktuelle Bash- oder Zsh-Sitzung. Wenn du das Skript in einem eigenen Prozess startest, stehen die Funktionen danach im Terminal nicht zur Verfügung. Der bisherige Einstieg über `load.zsh.sh` funktioniert in Zsh weiterhin. Mit `type png` kannst du vorher prüfen, ob schon ein gleichnamiger Alias existiert.
+Für eine Installation nur für dich genügt `./install.sh "$HOME/.local/bin"`, sofern dieses Verzeichnis im `PATH` steht. Ohne Installation funktioniert auch `python3 src/python/img2picture.py foto.png`.
 
 ## Verwendung
 
 | Befehl | Ergebnis |
 | --- | --- |
-| `png -c 9 "mein foto.jpg"` | Verlustfreie PNG-Kompression von 0 bis 9, Standard 9 |
-| `jpeg -b "#294B72" logo.png` | `logo.jpg` mit einfarbigem Hintergrund, Standard Weiß |
+| `img2picture foto.png > foto.html` | Alle vier Formate und das HTML in einer Datei |
+| `avif -q 75 foto.png` | AVIF mit Qualität 75 |
 | `webp -q lossless logo.png` | Verlustfreies WebP |
-| `avif -q 80 *.jpg` | Eine AVIF-Datei pro JPEG |
-| `img2picture -q 85 -c 6 -b white foto.tif` | AVIF, WebP, JPEG und PNG |
-| `png -- -foto.jpg` | Dateiname mit führendem Minuszeichen |
+| `jpeg -b '#ffffff' logo.png` | JPEG mit weißem Hintergrund. `jpg` ist gleichwertig |
+| `png -c 9 foto.jpg` | PNG mit höchster Kompressionsstufe |
 
-- `-q, --quality` legt für JPEG, WebP und AVIF die Qualität von 1 bis 100 fest. Standard ist 85. Bei `img2picture` steuerst du die PNG-Kompression unabhängig davon mit `-c, --compression`. Der Einzelbefehl `png -q` teilt den Wert durch zehn, rundet ab und begrenzt das Ergebnis auf 9. Gib bei `png` nur eine der beiden Optionen an.
-- `-b, --background, --transparent-to` ersetzt bei JPEG transparente Bereiche durch eine Farbe. Verwende einen englischen Farbnamen oder einen RGB-Hexwert in Anführungszeichen.
-- Die Dateien entstehen im selben Ordner mit demselben Basisnamen. Vorhandene Quellformate werden übersprungen. Aus `foto.jpeg` wird also keine zusätzliche `foto.jpg`. Vorhandene Zieldateien führen ohne `-f, --force` zu einem Fehler. Eingabedateien und mehrfach beanspruchte Ziele bleiben innerhalb eines Aufrufs geschützt. Vermeide mehrere Quellen mit demselben Basisnamen.
-- `--check` testet die benötigten Encoder im Arbeitsspeicher. Diese Prüfung läuft auch vor jeder Konvertierung. Fehlt AVIF, kannst du mit `png --check` oder `webp --check` einzelne Formate prüfen. Die verfügbaren Codecs hängen von deiner Pillow-Installation ab. Hilfe erhältst du mit `-h`. Der direkte Aufruf aus dem Projektordner funktioniert beispielsweise mit `python3 src/python/png.py foto.jpg`.
-- Der Rückgabewert ist 0 bei Erfolg oder bereits passendem Format, 1 bei fehlenden Abhängigkeiten oder Dateifehlern, 2 bei ungültigen Optionen und 127 bei fehlendem Python-Interpreter im Shell-Aufruf. Bei Dateifehlern bleiben erfolgreiche Ausgaben erhalten.
+Die Bilder landen neben der Eingabedatei. Ein bereits passendes Original bleibt unverändert, auch mit `--force`. Du kannst mehrere Eingaben übergeben, etwa `img2picture *.png > galerie.html`. Animierte und mehrseitige Dateien werden abgelehnt.
 
-## HTML-Beispiel
+- `-q` bzw. `--quality` akzeptiert 1 bis 100 für AVIF, WebP und JPEG (Standard 85). Nur `webp` akzeptiert zusätzlich `lossless`.
+- `-c` bzw. `--compression` setzt bei `png` und `img2picture` die PNG-Kompression von 0 bis 9 (Standard 9). Bei `png` kannst du alternativ `-q` verwenden. Die Kompression verändert die Bildqualität nicht.
+- `-b`, `--background` oder `--transparent-to` legt bei `jpeg`, `jpg` und `img2picture` die deckende JPEG-Hintergrundfarbe fest (Standard Weiß).
+- `-f` bzw. `--force` ersetzt vorhandene Ausgaben. Ohne diese Option führen bestehende Zieldateien zu einem Fehler.
+- `--help` zeigt die Optionen des jeweiligen Befehls. `--check` testet die Encoder ohne Konvertierung.
 
-Nach `img2picture foto.jpg` kannst du das ursprüngliche JPEG als Ersatz für ältere Browser verwenden. Für transparente Grafiken bietet sich stattdessen PNG an.
+## HTML-Ausgabe
+
+Beispiel für `img2picture foto.png`, wenn AVIF am kleinsten ist und JPEG weniger Bytes als PNG benötigt.
 
 ```html
 <picture>
-    <source srcset="foto.avif" type="image/avif">
-    <source srcset="foto.webp" type="image/webp">
-    <img src="foto.jpg" alt="Bergsee bei Sonnenaufgang">
+  <source type="image/avif" srcset="foto.avif">
+  <source type="image/webp" srcset="foto.webp">
+  <source type="image/jpeg" srcset="foto.jpg">
+  <source type="image/png" srcset="foto.png">
+  <img src="foto.jpg" alt="">
 </picture>
 ```
 
-## Grenzen und Tests
+Der Browser wählt die erste unterstützte Quelle. Einzelbefehle berücksichtigen das erzeugte Format und das Original, sofern es AVIF, WebP, JPEG oder PNG ist. Als Rückfallbild dient die kleinere verfügbare JPEG- oder PNG-Datei, sonst die kleinste Variante. Bei transparenten Motiven kann JPEG deshalb den Hintergrund sichtbar verändern.
 
-Pillow muss die Eingabedatei lesen können. Bilder mit mehreren Frames oder Seiten werden abgewiesen. Die Konvertierung berücksichtigt die EXIF-Ausrichtung und verwendet RGB oder RGBA mit 8 Bit pro Kanal. RGB-Farbprofile werden an die Encoder übergeben. Weitere Metadaten wie EXIF und GPS entfallen in neu erzeugten Dateien. Die Originale behalten ihre Metadaten. Bewahre sie insbesondere bei höherer Farbtiefe oder CMYK auf.
+Die URLs enthalten nur die URL-kodierten Dateinamen. Lege die Bilder neben die Webseite oder passe die Pfade an. Ergänze für inhaltlich relevante Bilder einen passenden Alternativtext.
 
-Starte im Projektordner mit dem eingerichteten Python-Interpreter und allen Codecs den Testlauf über `python3 -B tests/test_cli.py -v`.
+Bei der Konvertierung geht das HTML an `stdout`, Größenangaben und Fehler gehen an `stderr`. Schlägt eine Variante fehl, entfällt das HTML für diese Eingabe. Bereits erzeugte Dateien bleiben erhalten. Weitere Eingaben werden verarbeitet. Der Exitcode ist 0 bei Erfolg, 1 bei Verarbeitungsfehlern und 2 bei ungültigen Argumenten.
