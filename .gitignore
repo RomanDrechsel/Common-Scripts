@@ -11,3 +11,6 @@
 
 # only for me :)
 todo.txt
+
+# python
+__pycache__/
